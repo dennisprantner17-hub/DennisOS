@@ -1,7 +1,7 @@
 {
-  "versionCode": 84,
-  "versionName": "4.0.5",
-  "apkUrl": "https://raw.githubusercontent.com/dennisprantner17-hub/DennisOS/1cdb398efbd9f6c5d6d32772e83da63add71106e/DennisOS-update.apk",
-  "sha256": "36b0952cb1da7bd6f9fc40d054b2570aeefc12aa9d7e966c3fb79939a176025f",
-  "notes": "DOOM 1.2: DU-Schnellmodus und experimenteller A2-Turbomodus für den Tolino, großes Acht-Wege-Steuerkreuz, Wischsteuerung sowie große Feuer-/Öffnen-Tasten. Optional 70 oder 50 Prozent Spieltempo. DOOM über Apps aktualisieren."
+  "versionCode": 85,
+  "versionName": "5.0.0",
+  "apkUrl": "https://raw.githubusercontent.com/dennisprantner17-hub/DennisOS/f278a07161fcfc6ab3c34940755cf9d18a9e3616/DennisOS-update.apk",
+  "sha256": "7f9225de4625ef8d9dd1e645f4d8021cd95a26183c23b39d935a5035975dd565",
+  "notes": "DennisOS 5.0: modernes E-Ink-Dashboard mit adaptivem Kalender, direkter Agenda- und Jahresnavigation, neuen Wetterkarten, einheitlichen App- und Einstellungsseiten. Lotto-Schnittstelle, Wetterdaten, Kalender-Wiederholungen, Warnungsstatus und App-Hintergrundtimer korrigiert. Schichtwerk und DOOM bleiben erhalten."
 }
