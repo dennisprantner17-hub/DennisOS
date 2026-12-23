@@ -20,7 +20,8 @@ public class MainActivity extends Activity {
     final String[] tabs={"Übersicht","Dienstplan","Statistik","Einstellungen"};
     final String[] icons={"◫","▦","▥","⚙"};
     final String[] absenceNames={"Urlaub","Zeitausgleich","Krankenstand","Pflegefrei"};
-    @Override public void onCreate(Bundle b){super.onCreate(b);store=new Store(this);getWindow().setFlags(1024,1024);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);show();}
+    @Override public void onCreate(Bundle b){super.onCreate(b);de.dennis.dennisos.DisplayPower.apply(this);store=new Store(this);getWindow().setFlags(1024,1024);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);show();}
+    @Override protected void onResume(){super.onResume();de.dennis.dennisos.DisplayPower.apply(this);}
     @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);show();}
     int p(float v){return (int)(v*getResources().getDisplayMetrics().density+.5f);}
     LinearLayout vertical(){LinearLayout l=new LinearLayout(this);l.setOrientation(1);return l;}

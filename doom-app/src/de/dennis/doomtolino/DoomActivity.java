@@ -34,6 +34,7 @@ public class DoomActivity extends Activity {
  Runnable ticker=new Runnable(){public void run(){if(!visible)return;if(started){int n=nativeFrame(pixels,seq);if(n!=seq){seq=n;paintFrame();}}handler.postDelayed(this,interval);}};
  @Override public void onCreate(Bundle b){
   super.onCreate(b);
+  applyDennisBrightness();
   getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON|WindowManager.LayoutParams.FLAG_FULLSCREEN);
   getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
   LinearLayout outer=column();outer.setBackgroundColor(Color.WHITE);
@@ -85,7 +86,8 @@ public class DoomActivity extends Activity {
  void press(int key){Integer n=presses.get(key);int count=n==null?0:n;if(count==0)nativeKey(key,true);presses.put(key,count+1);}
  void release(int key){Integer n=presses.get(key);if(n==null)return;if(n<=1){presses.remove(key);nativeKey(key,false);}else presses.put(key,n-1);}
  void tap(final int key){press(key);handler.postDelayed(()->release(key),115);}
- @Override protected void onResume(){super.onResume();visible=true;if(started)nativePause(false);handler.removeCallbacks(ticker);handler.post(ticker);}
+ void applyDennisBrightness(){if(getIntent()!=null&&getIntent().hasExtra("dennisos_brightness")){float v=getIntent().getFloatExtra("dennisos_brightness",1f);WindowManager.LayoutParams p=getWindow().getAttributes();p.screenBrightness=Math.max(.01f,Math.min(1f,v));getWindow().setAttributes(p);}}
+ @Override protected void onResume(){super.onResume();applyDennisBrightness();visible=true;if(started)nativePause(false);handler.removeCallbacks(ticker);handler.post(ticker);}
  @Override protected void onPause(){visible=false;handler.removeCallbacks(ticker);if(pad!=null)pad.clear();if(screen!=null)screen.clearLook();presses.clear();nativeRelease();if(started)nativePause(true);super.onPause();}
  @Override public void onBackPressed(){exitPrompt();}
  void exitPrompt(){new AlertDialog.Builder(this).setTitle("DOOM beenden?").setMessage("Nicht gespeicherter Spielfortschritt geht verloren.").setNegativeButton("Weiterspielen",null).setPositiveButton("Beenden",(d,w)->{nativeRelease();finish();Process.killProcess(Process.myPid());}).show();}

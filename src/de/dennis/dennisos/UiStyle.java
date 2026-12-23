@@ -20,4 +20,18 @@ public final class UiStyle {
  }
  public static void card(TextView v){v.setBackground(panel(SURFACE,LINE,10,1));}
  public static LinearLayout.LayoutParams spaced(int width,int height,int h,int v){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(width,height);p.setMargins(h,v,h,v);return p;}
+ public static void styleSettingsTree(android.view.View view){
+   if(view instanceof android.widget.SeekBar){
+     android.widget.SeekBar bar=(android.widget.SeekBar)view;
+     float density=bar.getResources().getDisplayMetrics().density;
+     GradientDrawable base=panel(SOFT,LINE,6,1);base.setSize(1,(int)(8*density));
+     GradientDrawable active=panel(INK,INK,6,0);active.setSize(1,(int)(8*density));
+     android.graphics.drawable.ClipDrawable fill=new android.graphics.drawable.ClipDrawable(active,Gravity.LEFT,android.graphics.drawable.ClipDrawable.HORIZONTAL);
+     android.graphics.drawable.LayerDrawable track=new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{base,fill});
+     track.setId(0,android.R.id.background);track.setId(1,android.R.id.progress);bar.setProgressDrawable(track);
+     GradientDrawable thumb=panel(Color.WHITE,INK,20,3);thumb.setShape(GradientDrawable.OVAL);int t=(int)(25*density);thumb.setSize(t,t);
+     bar.setThumb(thumb);bar.setThumbOffset(t/2);bar.setMinimumHeight((int)(38*density));bar.setProgress(bar.getProgress());
+   }
+   if(view instanceof android.view.ViewGroup){android.view.ViewGroup group=(android.view.ViewGroup)view;for(int i=0;i<group.getChildCount();i++)styleSettingsTree(group.getChildAt(i));}
+ }
 }

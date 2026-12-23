@@ -74,6 +74,7 @@ public class MainActivity extends Activity {
     private TextView syncText;
     private TextView countdownText;
     private TextView batteryText;
+    private BatteryEstimator.Estimate batteryEstimate;
     private TextView currentViewButton;
     private TextView viewTitleText;
     private BulbButton lightButton;
@@ -228,6 +229,8 @@ public class MainActivity extends Activity {
         brand.addView(subtitle);
         batteryText = UiStyle.text(this,"Akku …",12,UiStyle.INK,false);
         batteryText.setPadding(0,3,0,0);
+        batteryText.setMaxLines(2);batteryText.setOnClickListener(v->showBatterySettings());
+        batteryText.setContentDescription("Akku und verbleibende Laufzeit");
         brand.addView(batteryText);
         header.addView(brand,new LinearLayout.LayoutParams(0,-2,1.05f));
 
@@ -1126,21 +1129,8 @@ public class MainActivity extends Activity {
     ) {
         lightCurrentlyOn = on;
 
-        WindowManager.LayoutParams params =
-                getWindow().getAttributes();
-
-        params.screenBrightness =
-                on
-                        ? Math.max(
-                                SAFE_LIGHT_OFF_BRIGHTNESS,
-                                brightnessPercent / 100.0f
-                        )
-                        : SAFE_LIGHT_OFF_BRIGHTNESS;
-
-        getWindow().setAttributes(
-                params
-        );
-
+        DisplayPower.set(this,on?Math.max(SAFE_LIGHT_OFF_BRIGHTNESS,brightnessPercent/100.0f):SAFE_LIGHT_OFF_BRIGHTNESS);
+        if(batteryText!=null)updateBatteryEstimate();
         if (lightButton != null) {
             lightButton.setOnState(on);
         }
@@ -2468,110 +2458,76 @@ public class MainActivity extends Activity {
         screensaverDialog.getWindow().setAttributes(params);
     }
 
+    private class SettingsDialog extends Dialog{
+        SettingsDialog(){super(MainActivity.this,android.R.style.Theme_Holo_Light_NoActionBar_Fullscreen);}
+        @Override public boolean dispatchTouchEvent(MotionEvent event){if(event.getActionMasked()==MotionEvent.ACTION_DOWN){scheduleAutomaticReset();scheduleAutomaticLightOff();}return super.dispatchTouchEvent(event);}
+    }
+
     private void showSettingsFullscreen() {
-        if (settingsDialog != null && settingsDialog.isShowing()) {
-            settingsDialog.dismiss();
+        if(settingsDialog!=null&&settingsDialog.isShowing())settingsDialog.dismiss();
+        settingsDialog=new SettingsDialog();
+        updateBatteryEstimate();
+        LinearLayout page=createSettingsPage("Einstellungen");
+        TextView intro=UiStyle.text(this,"DEIN DENNIS OS  /  KONTROLLZENTRALE",14,UiStyle.MUTED,true);intro.setPadding(4,12,4,0);page.addView(intro);
+        TextView section=UiStyle.text(this,"ANZEIGE & ENERGIE",18,UiStyle.INK,true);section.setPadding(4,15,4,6);page.addView(section);
+        LinearLayout appearance=new LinearLayout(this);appearance.setOrientation(LinearLayout.HORIZONTAL);appearance.setGravity(Gravity.TOP);
+        addSettingsCard(appearance,0,"Licht & Nachtmodus",brightnessPercent+" % Helligkeit","Zeitplan · Lichtautomatik",()->showLightSettings());
+        addSettingsCard(appearance,1,"Bildschirmschoner",screensaverEnabled?"Ein · nach "+screensaverIdleMinutes+" Min.":"Aus","Fotoalbum · Licht · Wechsel",()->showScreensaverSettings());
+        addSettingsCard(appearance,2,"Akku & Laufzeit",batteryEstimate==null?"Wird ermittelt":batteryEstimate.shortLabel(),"Tatsächlichen Verbrauch ansehen",()->showBatterySettings());
+        page.addView(appearance);
+        TextView system=UiStyle.text(this,"SYSTEM & VERBINDUNG",18,UiStyle.INK,true);system.setPadding(4,15,4,6);page.addView(system);
+        LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.HORIZONTAL);row.setGravity(Gravity.TOP);
+        addSettingsCard(row,3,"Synchronisierung",pluggedSyncSeconds+" Sek. / "+batterySyncMinutes+" Min.","Kalender · Wetter · Warnungen",()->showSyncSettings());
+        addSettingsCard(row,4,"Updates",automaticUpdatesEnabled?"Automatik ein":"Manuell","DennisOS online aktualisieren",()->showUpdateSettings());
+        addSettingsCard(row,5,"Startseite",automaticResetMinutes+" Min. Inaktivität","Automatische Rückkehr",()->showAutomaticResetSettings());
+        page.addView(row);
+        TextView footer=UiStyle.text(this,installedVersionLabel()+"  ·  Einstellungen werden automatisch gespeichert",12,UiStyle.MUTED,false);footer.setGravity(Gravity.CENTER);footer.setPadding(0,16,0,6);page.addView(footer);
+        openSettingsPage(page);
+    }
+    private void addSettingsCard(LinearLayout row,int kind,String title,String status,String detail,Runnable action){
+        LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setPadding(12,11,12,11);card.setMinimumHeight(155);card.setBackground(UiStyle.panel(Color.WHITE,UiStyle.LINE,14,1));
+        LinearLayout top=new LinearLayout(this);top.setGravity(Gravity.CENTER_VERTICAL);top.setOrientation(LinearLayout.HORIZONTAL);
+        top.addView(new SettingsGlyph(this,kind),new LinearLayout.LayoutParams(51,51));
+        TextView arrow=UiStyle.text(this,"›",26,UiStyle.INK,true);arrow.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL);top.addView(arrow,new LinearLayout.LayoutParams(0,51,1));
+        card.addView(top);
+        TextView heading=UiStyle.text(this,title,20,UiStyle.INK,true);heading.setPadding(0,8,0,2);card.addView(heading);
+        TextView current=UiStyle.text(this,status,13,UiStyle.INK,true);card.addView(current);
+        TextView summary=UiStyle.text(this,detail,12,UiStyle.MUTED,false);summary.setPadding(0,3,0,0);card.addView(summary);
+        card.setContentDescription(title+", "+status);card.setOnClickListener(v->action.run());card.setFocusable(true);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(4,4,4,4);row.addView(card,lp);
+    }
+    private void openSettingsPage(LinearLayout page){
+        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.addView(page);
+        UiStyle.styleSettingsTree(page);settingsDialog.setContentView(scroll);settingsDialog.show();applyDialogBrightness(settingsDialog);scheduleAutomaticReset();
+    }
+    private void showBatterySettings(){
+        if(settingsDialog!=null&&settingsDialog.isShowing())settingsDialog.dismiss();
+        settingsDialog=new SettingsDialog();updateBatteryEstimate();
+        LinearLayout page=createSettingsPage("Akku & Laufzeit");
+        BatteryEstimator.Estimate e=batteryEstimate;
+        LinearLayout hero=new LinearLayout(this);hero.setOrientation(LinearLayout.VERTICAL);hero.setPadding(24,18,24,18);hero.setBackground(UiStyle.panel(UiStyle.INK,UiStyle.INK,14,1));
+        TextView percent=UiStyle.text(this,e==null||e.percent<0?"—":e.percent+" %",48,Color.WHITE,true);hero.addView(percent);
+        String time=e==null||e.percent<0?"Akku nicht verfügbar":e.plugged?"Am Strom angeschlossen":e.available()?"Voraussichtlich noch "+e.duration():"Laufzeit wird ermittelt";
+        hero.addView(UiStyle.text(this,time,23,Color.WHITE,true));
+        String mode=e!=null&&e.available()?(e.historical?"Schätzung aus früherem Verbrauch bei ähnlicher Helligkeit":"Schätzung aus der aktuellen Entladung"):"Mindestens 30 Minuten und 2 % Verbrauch werden benötigt.";
+        hero.addView(UiStyle.text(this,mode,14,0xffdddddd,false));page.addView(hero,UiStyle.spaced(-1,-2,0,12));
+        if(e!=null&&e.available()){
+            TextView rate=UiStyle.text(this,"Verbrauch: "+String.format(Locale.GERMAN,"%.2f",e.rate)+" % pro Stunde",20,UiStyle.INK,true);rate.setPadding(14,12,14,12);UiStyle.card(rate);page.addView(rate,UiStyle.spaced(-1,-2,0,5));
+            if(!e.historical){TextView observed=UiStyle.text(this,"Gemessen: "+e.drop+" % in "+BatteryEstimator.formatDuration(e.observedHours),18,UiStyle.INK,false);observed.setPadding(14,12,14,12);UiStyle.card(observed);page.addView(observed,UiStyle.spaced(-1,-2,0,5));}
         }
-
-        settingsDialog = new Dialog(
-                this,
-                android.R.style.Theme_Holo_Light_NoActionBar_Fullscreen
-        );
-
-        LinearLayout page = createSettingsPage("Einstellungen");
-        page.addView(createSettingsMenuButton(
-                "Licht und Nachtmodus",
-                "Helligkeit und Zeiten pro Wochentag",
-                new View.OnClickListener() {
-                    @Override public void onClick(View view) {
-                        showLightSettings();
-                    }
-                }
-        ));
-        page.addView(createSettingsMenuButton(
-                "Bildschirmschoner",
-                "Start, Bildwechsel und Licht festlegen",
-                new View.OnClickListener() {
-                    @Override public void onClick(View view) {
-                        showScreensaverSettings();
-                    }
-                }
-        ));
-        page.addView(createSettingsMenuButton(
-                "Synchronisierung",
-                "Kalender, Wetter und Warnungen jetzt aktualisieren",
-                new View.OnClickListener() {
-                    @Override public void onClick(View view) {
-                        showSyncSettings();
-                    }
-                }
-        ));
-        page.addView(createSettingsMenuButton(
-                "Updates",
-                "Nach einer neuen DennisOS-Version suchen",
-                new View.OnClickListener() {
-                    @Override public void onClick(View view) {
-                        showUpdateSettings();
-                    }
-                }
-        ));
-        page.addView(createSettingsMenuButton(
-                "Rückkehr zur Startseite",
-                "Zeit nach der letzten Bedienung einstellen",
-                new View.OnClickListener() {
-                    @Override public void onClick(View view) {
-                        showAutomaticResetSettings();
-                    }
-                }
-        ));
-
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
-        scroll.addView(page);
-        settingsDialog.setContentView(scroll);
-        settingsDialog.show();
-        applyDialogBrightness(settingsDialog);
-        scheduleAutomaticReset();
+        TextView info=UiStyle.text(this,"Die verbleibende Zeit wird anhand deines Tolino-Verbrauchs ermittelt, nicht anhand einer festen Herstellerangabe. Helligkeit, WLAN und Spiele verändern den Verbrauch. Deshalb wird die Schätzung bei einer größeren Lichtänderung und nach dem Laden neu gelernt.",14,UiStyle.MUTED,false);info.setPadding(8,12,8,12);page.addView(info);
+        TextView refresh=createSettingsMenuButtonText("Jetzt aktualisieren");refresh.setOnClickListener(v->showBatterySettings());page.addView(refresh);
+        openSettingsPage(page);
     }
 
     private LinearLayout createSettingsPage(String titleText) {
-        LinearLayout page = new LinearLayout(this);
-        page.setOrientation(LinearLayout.VERTICAL);
-        page.setBackgroundColor(UiStyle.PAPER);
-        page.setPadding(26, 14, 26, 14);
-
-        LinearLayout header = new LinearLayout(this);
-        header.setOrientation(LinearLayout.HORIZONTAL);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-
-        TextView close = new TextView(this);
-        close.setText("Einstellungen".equals(titleText)?"×":"‹");
-        close.setTextSize(38);
-        close.setTextColor(Color.BLACK);
-        close.setGravity(Gravity.CENTER);UiStyle.button(close,false);
-        close.setLayoutParams(new LinearLayout.LayoutParams(80, 72));
-        close.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View view) {
-                settingsDialog.dismiss();if(!"Einstellungen".equals(titleText))showSettingsFullscreen();
-            }
-        });
-
-        TextView title = new TextView(this);
-        title.setText(titleText);
-        title.setTextSize(28);
-        title.setTypeface(null,Typeface.BOLD);
-        title.setTextColor(Color.BLACK);
-        title.setGravity(Gravity.CENTER);
-        title.setLayoutParams(new LinearLayout.LayoutParams(0, 72, 1));
-
-        TextView spacer = new TextView(this);
-        spacer.setLayoutParams(new LinearLayout.LayoutParams(80, 72));
-        header.addView(close);
-        header.addView(title);
-        header.addView(spacer);
-        page.addView(header);
-        page.addView(createHorizontalLine());
-        return page;
+        LinearLayout page=new LinearLayout(this);page.setOrientation(LinearLayout.VERTICAL);page.setBackgroundColor(UiStyle.PAPER);page.setPadding(22,12,22,12);
+        LinearLayout header=new LinearLayout(this);header.setOrientation(LinearLayout.HORIZONTAL);header.setGravity(Gravity.CENTER_VERTICAL);header.setPadding(8,7,8,7);header.setBackground(UiStyle.panel(UiStyle.INK,UiStyle.INK,14,1));
+        TextView back=UiStyle.text(this,"Einstellungen".equals(titleText)?"✕":"‹",27,UiStyle.INK,true);UiStyle.button(back,false);header.addView(back,UiStyle.spaced(62,50,2,0));
+        back.setOnClickListener(v->{settingsDialog.dismiss();if(!"Einstellungen".equals(titleText))showSettingsFullscreen();});
+        TextView title=UiStyle.text(this,titleText,28,Color.WHITE,true);title.setGravity(Gravity.CENTER);header.addView(title,new LinearLayout.LayoutParams(0,54,1));
+        TextView brand=UiStyle.text(this,"DENNIS OS",12,Color.WHITE,true);brand.setGravity(Gravity.CENTER);header.addView(brand,new LinearLayout.LayoutParams(96,54));
+        page.addView(header,UiStyle.spaced(-1,-2,0,4));return page;
     }
 
     private View createSettingsMenuButton(
@@ -2607,10 +2563,7 @@ public class MainActivity extends Activity {
         if (settingsDialog != null && settingsDialog.isShowing()) {
             settingsDialog.dismiss();
         }
-        settingsDialog = new Dialog(
-                this,
-                android.R.style.Theme_Holo_Light_NoActionBar_Fullscreen
-        );
+        settingsDialog = new SettingsDialog();
         final LinearLayout page = createSettingsPage("Bildschirmschoner");
 
         final TextView enabled = createSettingsMenuButtonText(
@@ -2719,7 +2672,7 @@ public class MainActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.addView(page);
-        settingsDialog.setContentView(scroll);
+        UiStyle.styleSettingsTree(page);settingsDialog.setContentView(scroll);
         settingsDialog.show();
         applyDialogBrightness(settingsDialog);
         scheduleAutomaticReset();
@@ -2732,9 +2685,7 @@ public class MainActivity extends Activity {
         button.setTextColor(Color.BLACK);
         button.setGravity(Gravity.CENTER);
         button.setPadding(18, 14, 18, 14);
-        button.setBackground(createBorderDrawable(
-                Color.WHITE, Color.rgb(130, 130, 130), 2
-        ));
+        UiStyle.button(button,false);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
@@ -2748,10 +2699,7 @@ public class MainActivity extends Activity {
         if (settingsDialog != null && settingsDialog.isShowing()) {
             settingsDialog.dismiss();
         }
-        settingsDialog = new Dialog(
-                this,
-                android.R.style.Theme_Holo_Light_NoActionBar_Fullscreen
-        );
+        settingsDialog = new SettingsDialog();
         LinearLayout page = createSettingsPage("Updates");
 
         TextView installed = createSettingValue(installedVersionLabel());
@@ -2797,7 +2745,7 @@ public class MainActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.addView(page);
-        settingsDialog.setContentView(scroll);
+        UiStyle.styleSettingsTree(page);settingsDialog.setContentView(scroll);
         settingsDialog.show();
         applyDialogBrightness(settingsDialog);
         scheduleAutomaticReset();
@@ -2818,10 +2766,7 @@ public class MainActivity extends Activity {
         if (settingsDialog != null && settingsDialog.isShowing()) {
             settingsDialog.dismiss();
         }
-        settingsDialog = new Dialog(
-                this,
-                android.R.style.Theme_Holo_Light_NoActionBar_Fullscreen
-        );
+        settingsDialog = new SettingsDialog();
         LinearLayout page = createSettingsPage("Synchronisierung");
 
         page.addView(createSettingTitle("Wenn das Tolino angesteckt ist"));
@@ -2875,7 +2820,7 @@ public class MainActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.addView(page);
-        settingsDialog.setContentView(scroll);
+        UiStyle.styleSettingsTree(page);settingsDialog.setContentView(scroll);
         settingsDialog.show();
         applyDialogBrightness(settingsDialog);
         scheduleAutomaticReset();
@@ -2886,10 +2831,7 @@ public class MainActivity extends Activity {
             settingsDialog.dismiss();
         }
 
-        settingsDialog = new Dialog(
-                this,
-                android.R.style.Theme_Holo_Light_NoActionBar_Fullscreen
-        );
+        settingsDialog = new SettingsDialog();
 
         LinearLayout page = createSettingsPage(
                 "Rückkehr zur Startseite"
@@ -2929,7 +2871,7 @@ public class MainActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.addView(page);
-        settingsDialog.setContentView(scroll);
+        UiStyle.styleSettingsTree(page);settingsDialog.setContentView(scroll);
         settingsDialog.show();
         applyDialogBrightness(settingsDialog);
         scheduleAutomaticReset();
@@ -2942,99 +2884,9 @@ public class MainActivity extends Activity {
             settingsDialog.dismiss();
         }
 
-        settingsDialog =
-                new Dialog(
-                        this,
-                        android.R.style.Theme_Holo_Light_NoActionBar_Fullscreen
-                );
+        settingsDialog = new SettingsDialog();
 
-        LinearLayout page =
-                new LinearLayout(this);
-
-        page.setOrientation(
-                LinearLayout.VERTICAL
-        );
-
-        page.setBackgroundColor(
-                Color.WHITE
-        );
-
-        page.setPadding(
-                26,
-                14,
-                26,
-                14
-        );
-
-        LinearLayout header =
-                new LinearLayout(this);
-
-        header.setOrientation(
-                LinearLayout.HORIZONTAL
-        );
-
-        header.setGravity(
-                Gravity.CENTER_VERTICAL
-        );
-
-        TextView close =
-                new TextView(this);
-
-        close.setText("×");
-        close.setTextSize(38);
-        close.setTextColor(Color.BLACK);
-        close.setGravity(Gravity.CENTER);
-
-        close.setLayoutParams(
-                new LinearLayout.LayoutParams(
-                        80,
-                        72
-                )
-        );
-
-        close.setOnClickListener(
-                new View.OnClickListener() {
-                    @Override
-                    public void onClick(
-                            View view
-                    ) {
-                        settingsDialog.dismiss();
-                    }
-                }
-        );
-
-        TextView title =
-                new TextView(this);
-
-        title.setText("Licht und Nachtmodus");
-        title.setTextSize(28);
-        title.setTextColor(Color.BLACK);
-        title.setGravity(Gravity.CENTER);
-
-        title.setLayoutParams(
-                new LinearLayout.LayoutParams(
-                        0,
-                        72,
-                        1
-                )
-        );
-
-        TextView spacer =
-                new TextView(this);
-
-        spacer.setLayoutParams(
-                new LinearLayout.LayoutParams(
-                        80,
-                        72
-                )
-        );
-
-        header.addView(close);
-        header.addView(title);
-        header.addView(spacer);
-
-        page.addView(header);
-        page.addView(createHorizontalLine());
+        LinearLayout page=createSettingsPage("Licht und Nachtmodus");
 
         final TextView brightnessValue =
                 createSettingValue(
@@ -3319,7 +3171,7 @@ public class MainActivity extends Activity {
         ScrollView settingsScroll = new ScrollView(this);
         settingsScroll.setFillViewport(true);
         settingsScroll.addView(page);
-        settingsDialog.setContentView(settingsScroll);
+        UiStyle.styleSettingsTree(page);settingsDialog.setContentView(settingsScroll);
 
         settingsDialog.setOnDismissListener(
                 new DialogInterface.OnDismissListener() {
@@ -3594,85 +3446,15 @@ public class MainActivity extends Activity {
                 }
             };
 
-    private void updateBatteryText() {
-        Intent batteryIntent =
-                registerReceiver(
-                        null,
-                        new IntentFilter(
-                                Intent.ACTION_BATTERY_CHANGED
-                        )
-                );
-
-        if (batteryIntent == null) {
-            batteryText.setText(
-                    "Akku nicht verfügbar"
-            );
-
-            return;
-        }
-
-        int level =
-                batteryIntent.getIntExtra(
-                        BatteryManager.EXTRA_LEVEL,
-                        -1
-                );
-
-        int scale =
-                batteryIntent.getIntExtra(
-                        BatteryManager.EXTRA_SCALE,
-                        -1
-                );
-
-        int status =
-                batteryIntent.getIntExtra(
-                        BatteryManager.EXTRA_STATUS,
-                        -1
-                );
-
-        int percent = 0;
-
-        if (level >= 0
-                && scale > 0) {
-
-            percent =
-                    Math.round(
-                            level
-                                    * 100f
-                                    / scale
-                    );
-        }
-
-        int plugged =
-                batteryIntent.getIntExtra(
-                        BatteryManager.EXTRA_PLUGGED,
-                        0
-                );
-
-        boolean charging =
-                status
-                        == BatteryManager.BATTERY_STATUS_CHARGING
-                        || status
-                        == BatteryManager.BATTERY_STATUS_FULL
-                        || plugged != 0;
-
-        if (deviceCharging != charging) {
-            deviceCharging = charging;
-            rescheduleAutomaticSync();
-        }
-
-        updateChargingSyncStatus(
-                StorageHelper.loadSyncTime(this)
-        );
-
-        batteryText.setText(
-                charging
-                        ? "⚡ Akku "
-                        + percent
-                        + " %"
-                        : "Akku "
-                        + percent
-                        + " %"
-        );
+    private void updateBatteryEstimate(){
+        batteryEstimate=BatteryMonitor.get(this).refresh();
+        if(batteryText!=null)batteryText.setText(batteryEstimate.shortLabel());
+    }
+    private void updateBatteryText(){
+        updateBatteryEstimate();
+        boolean charging=batteryEstimate.plugged;
+        if(deviceCharging!=charging){deviceCharging=charging;rescheduleAutomaticSync();}
+        updateChargingSyncStatus(StorageHelper.loadSyncTime(this));
     }
 
     private final Runnable automaticSync =

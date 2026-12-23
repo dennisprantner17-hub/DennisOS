@@ -15,13 +15,13 @@ import java.security.*;
 /** The game is a separate GPL-licensed application. DennisOS simply installs/launches it. */
 public class DoomLauncherActivity extends Activity {
     private static final String GAME="de.dennis.doomtolino";
-    private static final String APK_HASH="df3f8fb806d6941ae4ccb6b5bb34078f42205dd78f4b8f2013842ae53fbeb127";
+    private static final String APK_HASH="075b746777d5484e86a5b983c84f5ad8dd186224c9d4be4fe9840eca459a58e4";
     private static final int INSTALL=713;
     private boolean launching=false;
     private TextView status;
     private Button install;
     @Override public void onCreate(Bundle b){
-        super.onCreate(b);
+        super.onCreate(b);DisplayPower.apply(this);
         LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);l.setGravity(Gravity.CENTER);l.setPadding(24,16,24,16);l.setBackgroundColor(Color.WHITE);
         AppTile title=new AppTile(this,5);l.addView(title,new LinearLayout.LayoutParams(400,135));
         status=new TextView(this);status.setTextSize(18);status.setTextColor(Color.BLACK);status.setGravity(Gravity.CENTER);status.setText("Original DOOM (1993) – kostenlose Shareware\n9 Level · Touch-Steuerung · E-Ink-Modus");status.setPadding(5,16,5,16);l.addView(status);
@@ -29,16 +29,16 @@ public class DoomLauncherActivity extends Activity {
         Button back=new Button(this);back.setText("Zurück zu DennisOS");back.setOnClickListener(v->finish());l.addView(back,new LinearLayout.LayoutParams(320,64));
         setContentView(l);
     }
-    @Override public void onResume(){super.onResume();if(!launching)openIfInstalled();}
+    @Override public void onResume(){super.onResume();DisplayPower.apply(this);if(!launching)openIfInstalled();}
     private boolean openIfInstalled(){
         try{
             PackageManager pm=getPackageManager();PackageInfo info=pm.getPackageInfo(GAME,0);
             if(pm.checkSignatures(getPackageName(),GAME)!=PackageManager.SIGNATURE_MATCH){
                 status.setText("Eine App mit gleichem Namen, aber anderer Signatur ist installiert.");install.setEnabled(false);return false;
             }
-            if(info.versionCode<3){status.setText("DOOM 1.2 ist verfügbar – schneller E-Ink-Modus und optimierte Steuerung.");install.setText("DOOM UPDATE INSTALLIEREN");return false;}
+            if(info.versionCode<4){status.setText("DOOM 1.3 ist verfügbar – übernimmt die DennisOS-Helligkeit.");install.setText("DOOM UPDATE INSTALLIEREN");return false;}
             Intent game=pm.getLaunchIntentForPackage(GAME);if(game==null)throw new IOException("Spiel-Start nicht gefunden");
-            launching=true;startActivity(game);finish();return true;
+            game.putExtra(DisplayPower.EXTRA_BRIGHTNESS,DisplayPower.level(this));launching=true;startActivity(game);finish();return true;
         }catch(PackageManager.NameNotFoundException e){return false;}catch(Exception e){status.setText("DOOM konnte nicht gestartet werden: "+e.getMessage());return false;}
     }
     private void installGame(){

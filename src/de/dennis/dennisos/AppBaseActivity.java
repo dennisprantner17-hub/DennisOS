@@ -36,6 +36,7 @@ public abstract class AppBaseActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        DisplayPower.apply(this);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         getWindow().getDecorView().setSystemUiVisibility(
                 View.SYSTEM_UI_FLAG_FULLSCREEN
@@ -218,7 +219,10 @@ public abstract class AppBaseActivity extends Activity {
         return super.dispatchTouchEvent(event);
     }
 
+    @Override protected void onResume(){super.onResume();DisplayPower.apply(this);scheduleReset();}
+    @Override protected void onPause(){resetHandler.removeCallbacksAndMessages(null);super.onPause();}
     @Override protected void onDestroy() {
+        invalidateRequests();
         resetHandler.removeCallbacksAndMessages(null);
         super.onDestroy();
     }

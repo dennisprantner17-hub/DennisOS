@@ -23,3 +23,5 @@ Version 1.0 uses a grayscale framebuffer, 4/8/12 FPS screen update, touch
 controls and local original shareware saves. Audio disabled.
 
 Version 1.2: selectable DU and experimental A2 per-view NTX waveform requests (fallback: grayscale). Vendor View method and waveform identifiers are documented in the KOReader Android launcher NTX/Tolino controller (https://github.com/koreader/android-luajit-launcher/blob/master/app/src/main/java/org/koreader/launcher/device/epd/freescale/NTXEPDController.kt). Eight-way touch pad, optional strafe, swipe/tap aim, large fire/use controls, 70%/50% game-speed option. Hardware refresh performance is device-dependent.
+
+Version 1.3: inherits the brightness parameter from the DennisOS launch intent, keeping the same 1.2 native game library and controls.
