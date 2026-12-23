@@ -20,7 +20,7 @@ public class MainActivity extends Activity {
     final String[] tabs={"Übersicht","Dienstplan","Statistik","Einstellungen"};
     final String[] icons={"◫","▦","▥","⚙"};
     final String[] absenceNames={"Urlaub","Zeitausgleich","Krankenstand","Pflegefrei"};
-    @Override public void onCreate(Bundle b){super.onCreate(b);store=new Store(this);getWindow().setFlags(1024,1024);getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);show();}
+    @Override public void onCreate(Bundle b){super.onCreate(b);store=new Store(this);getWindow().setFlags(1024,1024);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);show();}
     @Override public void onConfigurationChanged(Configuration c){super.onConfigurationChanged(c);show();}
     int p(float v){return (int)(v*getResources().getDisplayMetrics().density+.5f);}
     LinearLayout vertical(){LinearLayout l=new LinearLayout(this);l.setOrientation(1);return l;}
@@ -42,10 +42,10 @@ public class MainActivity extends Activity {
     void show(){
         root=vertical();root.setBackgroundColor(PAPER);
         setContentView(root);
-        LinearLayout header=row();header.setBackgroundColor(WHITE);header.setPadding(p(10),0,p(10),0);
+        LinearLayout header=row();header.setBackgroundColor(WHITE);header.setPadding(p(10),p(4),p(10),p(4));
         TextView back=button("‹ DennisOS",()->{finish();},false);
         header.addView(back,new LinearLayout.LayoutParams(-2,-2));
-        TextView title=label(store.configured?tabs[tab]:"Schichtwerk",20,true);title.setGravity(Gravity.CENTER);weight(header,title,1);
+        TextView title=label(store.configured?"SCHICHTWERK  /  "+tabs[tab]:"SCHICHTWERK",20,true);title.setGravity(Gravity.CENTER);weight(header,title,1);
         if(store.configured)header.addView(button("+",()->addMenu(tab==1?focus:Engine.today()),false),new LinearLayout.LayoutParams(p(48),-2));
         add(root,header);line(root);
         scroll=new ScrollView(this);scroll.setFillViewport(false);body=vertical();body.setPadding(p(11),p(8),p(11),p(13));scroll.addView(body);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));

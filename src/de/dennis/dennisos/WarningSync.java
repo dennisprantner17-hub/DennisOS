@@ -94,7 +94,7 @@ public final class WarningSync {
         return connection;
     }
 
-    private static ArrayList<WeatherWarning> parse(String json)
+    static ArrayList<WeatherWarning> parse(String json)
             throws Exception {
         ArrayList<WeatherWarning> result = new ArrayList<WeatherWarning>();
         JSONObject properties = new JSONObject(json).getJSONObject("properties");

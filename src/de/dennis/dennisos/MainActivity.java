@@ -12,6 +12,7 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
+import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.BatteryManager;
 import android.os.Bundle;
@@ -149,6 +150,15 @@ public class MainActivity extends Activity {
     private long lastLightToggleAt = 0L;
 
     private GestureDetector gestureDetector;
+    private final TextView[] modeTabs = new TextView[3];
+    private boolean foreground = false;
+    private boolean initialResume = true;
+    private boolean swipeHandled = false;
+    private boolean warningOffline = false;
+    private boolean syncFailed = false;
+    private boolean warningFinished = false;
+    private long lastPublicWeatherCheck=0,lastAutomaticUpdateCheck=0;
+    private int measuredContentWidth = -1, measuredContentHeight = -1;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -178,575 +188,146 @@ public class MainActivity extends Activity {
         buildLayout();
         installTouchListener();
 
-        startClock();
-        startCountdown();
-        startBatteryUpdates();
-        startNightModeController();
-        scheduleScreensaver();
-        scheduleAutomaticLightOff();
-
+        try{String raw=StorageHelper.loadCalendar(this);if(raw!=null&&!raw.isEmpty())currentEvents=CalendarSync.parseCalendar(raw);}catch(Exception ignored){}
+        try{String raw=StorageHelper.loadWeatherForecast(this);if(raw!=null&&!raw.isEmpty())forecastDays=WeatherForecastSync.parseForecast(raw);}catch(Exception ignored){}
+        if(!forecastDays.isEmpty())drawWeatherForecast();
         showActiveView();
-        runSync();
+        String cachedWeather = StorageHelper.loadWeather(this);
+        if (cachedWeather != null && !cachedWeather.isEmpty())
+            currentWeatherText.setText("Graz · " + cachedWeather);
 
-        syncHandler.postDelayed(
-                automaticSync,
-                currentSyncIntervalMs()
-        );
     }
 
     private void buildLayout() {
         rootLayout = new LinearLayout(this);
-        rootLayout.setOrientation(
-                LinearLayout.VERTICAL
-        );
-        rootLayout.setBackgroundColor(
-                Color.WHITE
-        );
-        rootLayout.setPadding(
-                10,
-                8,
-                10,
-                8
-        );
-
+        rootLayout.setOrientation(LinearLayout.VERTICAL);
+        rootLayout.setBackgroundColor(UiStyle.PAPER);
+        rootLayout.setPadding(12, 8, 12, 6);
         buildHeaderArea();
         buildNavigationArea();
         buildWeatherArea();
         buildContentArea();
         buildFooter();
-
         setContentView(rootLayout);
     }
 
     private void buildHeaderArea() {
-        LinearLayout header =
-                new LinearLayout(this);
+        LinearLayout shell = new LinearLayout(this);
+        shell.setOrientation(LinearLayout.VERTICAL);
+        shell.setPadding(10,4,10,6);
+        shell.setBackground(UiStyle.panel(UiStyle.SURFACE,UiStyle.LINE,12,1));
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        int control = Math.max(50, getResources().getDisplayMetrics().widthPixels / 17);
+        LinearLayout brand = new LinearLayout(this);
+        brand.setOrientation(LinearLayout.VERTICAL);
+        TextView wordmark = UiStyle.text(this,"DENNIS OS",22,UiStyle.INK,true);
+        brand.addView(wordmark);
+        TextView subtitle = UiStyle.text(this,"HOME DASHBOARD",10,UiStyle.MUTED,true);
+        brand.addView(subtitle);
+        batteryText = UiStyle.text(this,"Akku …",12,UiStyle.INK,false);
+        batteryText.setPadding(0,3,0,0);
+        brand.addView(batteryText);
+        header.addView(brand,new LinearLayout.LayoutParams(0,-2,1.05f));
 
-        header.setOrientation(
-                LinearLayout.HORIZONTAL
-        );
+        LinearLayout center = new LinearLayout(this);
+        center.setOrientation(LinearLayout.VERTICAL);center.setGravity(Gravity.CENTER);
+        clockText = UiStyle.text(this,"--:--",39,UiStyle.INK,true);
+        clockText.setGravity(Gravity.CENTER);clockText.setIncludeFontPadding(false);
+        dateText = UiStyle.text(this,"",14,UiStyle.MUTED,false);
+        dateText.setGravity(Gravity.CENTER);dateText.setMaxLines(2);
+        center.addView(clockText);center.addView(dateText);
+        header.addView(center,new LinearLayout.LayoutParams(0,-2,1.2f));
 
-        header.setGravity(
-                Gravity.CENTER_VERTICAL
-        );
+        LinearLayout quick = new LinearLayout(this);
+        quick.setOrientation(LinearLayout.HORIZONTAL);quick.setGravity(Gravity.CENTER_VERTICAL);
+        lightButton = new BulbButton(this);lightButton.setOnState(true);
+        lightButton.setContentDescription("Licht ein oder aus");
+        lightButton.setBackground(UiStyle.panel(Color.WHITE,UiStyle.LINE,10,1));
+        lightButton.setOnClickListener(v -> toggleLight());
+        quick.addView(lightButton,UiStyle.spaced(control,54,2,0));
+        settingsButton = new SettingsButton(this);
+        settingsButton.setContentDescription("Einstellungen");
+        settingsButton.setBackground(UiStyle.panel(Color.WHITE,UiStyle.LINE,10,1));
+        settingsButton.setOnClickListener(v -> showSettingsFullscreen());
+        quick.addView(settingsButton,UiStyle.spaced(control,54,2,0));
+        TextView apps = createIconButton("APPS");apps.setTextSize(15);
+        UiStyle.button(apps,true);
+        apps.setOnClickListener(v -> { startActivity(new Intent(MainActivity.this,AppsActivity.class)); });
+        quick.addView(apps,UiStyle.spaced(control+22,54,2,0));
+        syncNowButton = createIconButton("↻");syncNowButton.setTextSize(26);
+        syncNowButton.setContentDescription("Jetzt synchronisieren");
+        syncNowButton.setOnClickListener(v -> {updateCheckRequestedByUser=false;runSync();});
+        quick.addView(syncNowButton,UiStyle.spaced(control,54,2,0));
+        header.addView(quick,new LinearLayout.LayoutParams(-2,-2));
+        shell.addView(header);
 
-        LinearLayout left =
-                new LinearLayout(this);
-
-        left.setOrientation(
-                LinearLayout.VERTICAL
-        );
-
-        left.setGravity(
-                Gravity.LEFT
-        );
-
-        left.setLayoutParams(
-                new LinearLayout.LayoutParams(
-                        0,
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
-                        1
-                )
-        );
-
-        batteryText = new TextView(this);
-        batteryText.setText(
-                "Akku wird geladen …"
-        );
-        batteryText.setTextSize(13);
-        batteryText.setTextColor(
-                Color.DKGRAY
-        );
-        batteryText.setGravity(
-                Gravity.LEFT
-        );
-        batteryText.setPadding(
-                8,
-                0,
-                0,
-                4
-        );
-
-        lightButton = new BulbButton(this);
-        lightButton.setOnState(true);
-
-        lightButton.setLayoutParams(
-                new LinearLayout.LayoutParams(
-                        92,
-                        66
-                )
-        );
-
-        lightButton.setOnClickListener(
-                new View.OnClickListener() {
-                    @Override
-                    public void onClick(
-                            View view
-                    ) {
-                        toggleLight();
-                    }
-                }
-        );
-
-        left.addView(batteryText);
-
-        LinearLayout leftButtons =
-                new LinearLayout(this);
-
-        leftButtons.setOrientation(
-                LinearLayout.HORIZONTAL
-        );
-
-        leftButtons.setGravity(
-                Gravity.LEFT
-                        | Gravity.CENTER_VERTICAL
-        );
-
-        leftButtons.setLayoutParams(
-                new LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT
-                )
-        );
-
-        leftButtons.addView(lightButton);
-
-        settingsButton =
-                new SettingsButton(this);
-
-        settingsButton.setLayoutParams(
-                new LinearLayout.LayoutParams(
-                        70,
-                        66
-                )
-        );
-
-        settingsButton.setOnClickListener(
-                new View.OnClickListener() {
-                    @Override
-                    public void onClick(
-                            View view
-                    ) {
-                        showSettingsFullscreen();
-                    }
-                }
-        );
-
-        leftButtons.addView(settingsButton);
-
-        TextView appsButton = createIconButton("Apps");
-        appsButton.setTextSize(15);
-        appsButton.setGravity(Gravity.CENTER);
-        appsButton.setLayoutParams(
-                new LinearLayout.LayoutParams(86, 66)
-        );
-        appsButton.setOnClickListener(
-                new View.OnClickListener() {
-                    @Override public void onClick(View view) {
-                        startActivity(new Intent(
-                                MainActivity.this,
-                                AppsActivity.class
-                        ));
-                        scheduleAutomaticReset();
-                    }
-                }
-        );
-        leftButtons.addView(appsButton);
-
-        warningCard = new TextView(this);
-        warningCard.setTextSize(11);
-        warningCard.setTextColor(Color.BLACK);
-        warningCard.setGravity(Gravity.CENTER);
-        warningCard.setPadding(6, 3, 6, 3);
+        LinearLayout status = new LinearLayout(this);
+        status.setOrientation(LinearLayout.HORIZONTAL);status.setGravity(Gravity.CENTER_VERTICAL);
+        status.setPadding(0,4,0,0);
+        currentWeatherText = createRightStatusText("Graz · Wetter folgt",13);
+        currentWeatherText.setTypeface(null,Typeface.BOLD);
+        syncText = createRightStatusText("Kalender wird synchronisiert …",12);
+        countdownText = createRightStatusText("Nächste Synchronisierung",11);
+        status.addView(currentWeatherText,new LinearLayout.LayoutParams(0,-2,1.08f));
+        status.addView(syncText,new LinearLayout.LayoutParams(0,-2,1.22f));
+        status.addView(countdownText,new LinearLayout.LayoutParams(0,-2,1.05f));
+        warningCard = UiStyle.text(this,"",11,UiStyle.INK,true);
+        warningCard.setGravity(Gravity.CENTER);warningCard.setPadding(6,4,6,4);
         warningCard.setVisibility(View.GONE);
-        warningCard.setLayoutParams(
-                new LinearLayout.LayoutParams(
-                        0,
-                        66,
-                        1
-                )
-        );
-        warningCard.setOnClickListener(
-                new View.OnClickListener() {
-                    @Override
-                    public void onClick(View view) {
-                        showWarningFullscreen();
-                        scheduleAutomaticReset();
-                    }
-                }
-        );
-
-        leftButtons.addView(warningCard);
-        left.addView(leftButtons);
-
-        LinearLayout center =
-                new LinearLayout(this);
-
-        center.setOrientation(
-                LinearLayout.VERTICAL
-        );
-
-        center.setGravity(
-                Gravity.CENTER
-        );
-
-        center.setLayoutParams(
-                new LinearLayout.LayoutParams(
-                        0,
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
-                        1
-                )
-        );
-
-        clockText = new TextView(this);
-        clockText.setTextSize(38);
-        clockText.setTextColor(
-                Color.BLACK
-        );
-        clockText.setGravity(
-                Gravity.CENTER
-        );
-
-        dateText = new TextView(this);
-        dateText.setTextSize(15);
-        dateText.setTextColor(
-                Color.BLACK
-        );
-        dateText.setGravity(
-                Gravity.CENTER
-        );
-
-        center.addView(clockText);
-        center.addView(dateText);
-
-        LinearLayout right =
-                new LinearLayout(this);
-
-        right.setOrientation(
-                LinearLayout.VERTICAL
-        );
-
-        right.setGravity(
-                Gravity.RIGHT
-        );
-
-        right.setPadding(
-                0,
-                0,
-                8,
-                0
-        );
-
-        right.setLayoutParams(
-                new LinearLayout.LayoutParams(
-                        0,
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
-                        1
-                )
-        );
-
-        currentWeatherText =
-                createRightStatusText(
-                        "Graz · Wetter folgt",
-                        13
-                );
-
-        syncText =
-                createRightStatusText(
-                        "Kalender wird synchronisiert …",
-                        12
-                );
-
-        countdownText =
-                createRightStatusText(
-                        "Nächste Synchronisierung in 15 Min.",
-                        11
-                );
-
-        syncNowButton = createIconButton(
-                "↻"
-        );
-
-        syncNowButton.setGravity(
-                Gravity.CENTER
-        );
-
-        syncNowButton.setBackgroundColor(
-                Color.TRANSPARENT
-        );
-
-        syncNowButton.setOnClickListener(
-                new View.OnClickListener() {
-                    @Override
-                    public void onClick(
-                            View view
-                    ) {
-                        updateCheckRequestedByUser = false;
-                        runSync();
-                    }
-                }
-        );
-
-        right.addView(currentWeatherText);
-        right.addView(syncText);
-        right.addView(countdownText);
-        right.addView(syncNowButton);
-
-        header.addView(left);
-        header.addView(center);
-        header.addView(right);
-
-        rootLayout.addView(header);
+        warningCard.setOnClickListener(v -> {if(currentWarnings.size()>0)showWarningFullscreen();else showTextDialog("Wetterwarnungen",warningOffline?"Warnungen konnten nicht aktualisiert werden. Bitte synchronisiere erneut.":"Derzeit keine Wetterwarnungen für den eingestellten Standort.");scheduleAutomaticReset();});
+        status.addView(warningCard,new LinearLayout.LayoutParams(0,-2,1.3f));
+        shell.addView(status);
+        rootLayout.addView(shell,UiStyle.spaced(-1,-2,0,3));
     }
 
-    private TextView createRightStatusText(
-            String text,
-            int size
-    ) {
-        TextView view =
-                new TextView(this);
-
-        view.setText(text);
-        view.setTextSize(size);
-        view.setTextColor(
-                Color.DKGRAY
-        );
-        view.setGravity(
-                Gravity.RIGHT
-        );
-
+    private TextView createRightStatusText(String text,int size) {
+        TextView view=UiStyle.text(this,text,size,UiStyle.MUTED,false);
+        view.setGravity(Gravity.CENTER);
+        view.setPadding(4,3,4,3);
+        view.setMaxLines(2);
+        view.setEllipsize(TextUtils.TruncateAt.END);
         return view;
     }
 
-    private TextView createIconButton(
-            String symbol
-    ) {
-        TextView button =
-                new TextView(this);
-
-        button.setText(symbol);
-        button.setTextSize(30);
-        button.setTextColor(
-                Color.BLACK
-        );
-        button.setGravity(
-                Gravity.CENTER
-        );
-        button.setPadding(
-                18,
-                8,
-                18,
-                8
-        );
-        button.setBackgroundColor(
-                Color.TRANSPARENT
-        );
-
-        return button;
+    private TextView createIconButton(String symbol) {
+        TextView button=UiStyle.text(this,symbol,22,UiStyle.INK,true);
+        button.setPadding(8,3,8,3);UiStyle.button(button,false);return button;
     }
 
     private void buildNavigationArea() {
-        LinearLayout navigation =
-                new LinearLayout(this);
-
-        navigation.setOrientation(
-                LinearLayout.HORIZONTAL
-        );
-
-        navigation.setGravity(
-                Gravity.CENTER
-        );
-
-        navigation.setPadding(
-                0,
-                3,
-                0,
-                3
-        );
-
-        TextView previous =
-                createNavigationButton("‹");
-
-        TextView next =
-                createNavigationButton("›");
-
-        viewTitleText =
-                new TextView(this);
-
-        viewTitleText.setTextSize(14);
-        viewTitleText.setTextColor(
-                Color.BLACK
-        );
-        viewTitleText.setGravity(
-                Gravity.CENTER
-        );
-        viewTitleText.setPadding(
-                10,
-                6,
-                10,
-                6
-        );
-
-        viewTitleText.setLayoutParams(
-                new LinearLayout.LayoutParams(
-                        170,
-                        LinearLayout.LayoutParams.WRAP_CONTENT
-                )
-        );
-
-        currentViewButton =
-                new TextView(this);
-
-        currentViewButton.setText(
-                "Aktuelle Ansicht"
-        );
-        currentViewButton.setTextSize(13);
-        currentViewButton.setTextColor(
-                Color.BLACK
-        );
-        currentViewButton.setGravity(
-                Gravity.CENTER
-        );
-        currentViewButton.setPadding(
-                12,
-                6,
-                12,
-                6
-        );
-        currentViewButton.setVisibility(
-                View.GONE
-        );
-
-        currentViewButton.setBackground(
-                createBorderDrawable(
-                        Color.WHITE,
-                        Color.rgb(
-                                145,
-                                145,
-                                145
-                        ),
-                        1
-                )
-        );
-
-        previous.setOnClickListener(
-                new View.OnClickListener() {
-                    @Override
-                    public void onClick(
-                            View view
-                    ) {
-                        if (activeView
-                                == VIEW_CALENDAR) {
-
-                            navigationOffsetWeeks -=
-                                    NAVIGATION_STEP_WEEKS;
-
-                            currentViewButton.setVisibility(
-                                    View.VISIBLE
-                            );
-
-                            showActiveView();
-                            scheduleAutomaticReset();
-
-                        } else {
-                            showPreviousView();
-                        }
-                    }
-                }
-        );
-
-        next.setOnClickListener(
-                new View.OnClickListener() {
-                    @Override
-                    public void onClick(
-                            View view
-                    ) {
-                        if (activeView
-                                == VIEW_CALENDAR) {
-
-                            navigationOffsetWeeks +=
-                                    NAVIGATION_STEP_WEEKS;
-
-                            currentViewButton.setVisibility(
-                                    View.VISIBLE
-                            );
-
-                            showActiveView();
-                            scheduleAutomaticReset();
-
-                        } else {
-                            showNextView();
-                        }
-                    }
-                }
-        );
-
-        currentViewButton.setOnClickListener(
-                new View.OnClickListener() {
-                    @Override
-                    public void onClick(
-                            View view
-                    ) {
-                        activeView =
-                                VIEW_CALENDAR;
-
-                        navigationOffsetWeeks = 0;
-
-                        currentViewButton.setVisibility(
-                                View.GONE
-                        );
-
-                        resetHandler.removeCallbacks(
-                                automaticReset
-                        );
-
-                        showActiveView();
-                    }
-                }
-        );
-
-        navigation.addView(previous);
-        navigation.addView(viewTitleText);
-        navigation.addView(currentViewButton);
-        navigation.addView(next);
-
+        LinearLayout navigation = new LinearLayout(this);
+        navigation.setOrientation(LinearLayout.HORIZONTAL);
+        navigation.setGravity(Gravity.CENTER_VERTICAL);
+        navigation.setPadding(0,3,0,3);
+        String[] names={"Kalender","Agenda","Jahr"};
+        for(int i=0;i<names.length;i++){
+            final int mode=i;
+            TextView tab=UiStyle.text(this,names[i],14,UiStyle.INK,true);
+            modeTabs[i]=tab;UiStyle.button(tab,i==VIEW_CALENDAR);
+            tab.setOnClickListener(v->{activeView=mode;showActiveView();scheduleAutomaticReset();});
+            LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,39,1);
+            p.setMargins(2,0,2,0);navigation.addView(tab,p);
+        }
+        TextView previous=createNavigationButton("‹"),next=createNavigationButton("›");
+        previous.setOnClickListener(v->{if(activeView==VIEW_CALENDAR){navigationOffsetWeeks-=NAVIGATION_STEP_WEEKS;showActiveView();}else showPreviousView();scheduleAutomaticReset();});
+        next.setOnClickListener(v->{if(activeView==VIEW_CALENDAR){navigationOffsetWeeks+=NAVIGATION_STEP_WEEKS;showActiveView();}else showNextView();scheduleAutomaticReset();});
+        navigation.addView(previous,UiStyle.spaced(52,39,3,0));
+        viewTitleText=UiStyle.text(this,"",13,UiStyle.INK,true);
+        viewTitleText.setGravity(Gravity.CENTER);viewTitleText.setMaxLines(2);
+        navigation.addView(viewTitleText,new LinearLayout.LayoutParams(0,39,1.8f));
+        navigation.addView(next,UiStyle.spaced(52,39,3,0));
+        currentViewButton=UiStyle.text(this,"HEUTE",13,UiStyle.INK,true);
+        UiStyle.button(currentViewButton,false);
+        currentViewButton.setOnClickListener(v->{activeView=VIEW_CALENDAR;navigationOffsetWeeks=0;resetHandler.removeCallbacks(automaticReset);showActiveView();});
+        navigation.addView(currentViewButton,UiStyle.spaced(82,39,3,0));
         rootLayout.addView(navigation);
     }
 
-    private TextView createNavigationButton(
-            String text
-    ) {
-        TextView button =
-                new TextView(this);
-
-        button.setText(text);
-        button.setTextSize(34);
-        button.setTextColor(
-                Color.BLACK
-        );
-        button.setGravity(
-                Gravity.CENTER
-        );
-        button.setPadding(
-                26,
-                2,
-                26,
-                2
-        );
-
-        button.setBackground(
-                createBorderDrawable(
-                        Color.WHITE,
-                        Color.rgb(
-                                145,
-                                145,
-                                145
-                        ),
-                        1
-                )
-        );
-
-        return button;
+    private TextView createNavigationButton(String text) {
+        TextView button=UiStyle.text(this,text,28,UiStyle.INK,true);
+        button.setPadding(0,0,0,0);UiStyle.button(button,false);return button;
     }
 
     private void buildWeatherArea() {
@@ -794,48 +375,23 @@ public class MainActivity extends Activity {
     }
 
     private void buildContentArea() {
-        contentContainer =
-                new LinearLayout(this);
-
-        contentContainer.setOrientation(
-                LinearLayout.VERTICAL
-        );
-
-        contentContainer.setLayoutParams(
-                new LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        0,
-                        1
-                )
-        );
-
+        contentContainer=new LinearLayout(this);
+        contentContainer.setOrientation(LinearLayout.VERTICAL);
+        contentContainer.setLayoutParams(new LinearLayout.LayoutParams(-1,0,1));
+        contentContainer.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+            int w=r-l,h=b-t;
+            if(w>0 && h>0 && (w!=measuredContentWidth||h!=measuredContentHeight)){
+                measuredContentWidth=w;measuredContentHeight=h;
+                if(activeView==VIEW_CALENDAR||activeView==VIEW_YEAR)
+                    contentContainer.post(()->{if(!isFinishing()&&(activeView==VIEW_CALENDAR||activeView==VIEW_YEAR))showActiveView();});
+            }
+        });
         rootLayout.addView(contentContainer);
     }
 
     private void buildFooter() {
-        TextView footer =
-                new TextView(this);
-
-        footer.setText(
-                "Wischen: Kalender · Agenda · Jahresübersicht"
-                        + "   |   Tippen: Details"
-        );
-
-        footer.setTextSize(11);
-        footer.setTextColor(
-                Color.DKGRAY
-        );
-        footer.setGravity(
-                Gravity.CENTER
-        );
-        footer.setPadding(
-                0,
-                4,
-                0,
-                0
-        );
-
-        rootLayout.addView(footer);
+        TextView footer=UiStyle.text(this,"DENNIS OS  ·  Termine und Wetter antippen  ·  Wischen oder Ansicht wählen",10,UiStyle.MUTED,false);
+        footer.setGravity(Gravity.CENTER);footer.setPadding(0,3,0,2);rootLayout.addView(footer);
     }
 
     @Override
@@ -865,6 +421,8 @@ public class MainActivity extends Activity {
         }
 
         if (action == MotionEvent.ACTION_DOWN) {
+            swipeHandled=false;
+            scheduleAutomaticReset();
             scheduleScreensaver();
             if (autoLightOffEnabled) {
                 boolean wasSleeping = autoLightSleeping;
@@ -914,27 +472,17 @@ public class MainActivity extends Activity {
             );
         }
 
-        return super.dispatchTouchEvent(
-                event
-        );
+        boolean gesture=gestureDetector!=null && gestureDetector.onTouchEvent(event);
+        if(action==MotionEvent.ACTION_UP && gesture && swipeHandled){
+            swipeHandled=false;
+            MotionEvent cancel=MotionEvent.obtain(event);cancel.setAction(MotionEvent.ACTION_CANCEL);
+            super.dispatchTouchEvent(cancel);cancel.recycle();return true;
+        }
+        return super.dispatchTouchEvent(event);
     }
 
     private void installTouchListener() {
-        rootLayout.setOnTouchListener(
-                new View.OnTouchListener() {
-                    @Override
-                    public boolean onTouch(
-                            View view,
-                            MotionEvent event
-                    ) {
-                        gestureDetector.onTouchEvent(
-                                event
-                        );
-
-                        return false;
-                    }
-                }
-        );
+        rootLayout.setOnTouchListener(null);
     }
 
     private class SwipeListener
@@ -966,14 +514,13 @@ public class MainActivity extends Activity {
                     second.getX()
                             - first.getX();
 
-            if (Math.abs(distanceX)
-                    < MIN_DISTANCE
-                    || Math.abs(velocityX)
-                    < MIN_VELOCITY) {
+            if (Math.abs(distanceX) < MIN_DISTANCE || Math.abs(velocityX) < MIN_VELOCITY
+                    || Math.abs(distanceX) <= Math.abs(second.getY() - first.getY()) * 1.4f) {
 
                 return false;
             }
 
+            swipeHandled=true;
             if (distanceX < 0) {
                 showNextView();
             } else {
@@ -1008,38 +555,17 @@ public class MainActivity extends Activity {
     }
 
     private void showActiveView() {
+        if(contentContainer==null)return;
         contentContainer.removeAllViews();
-
-        if (activeView == VIEW_AGENDA) {
-            viewTitleText.setText(
-                    "Agenda"
-            );
-
-            currentViewButton.setVisibility(
-                    View.VISIBLE
-            );
-
-            buildAgendaView();
-
-        } else if (activeView == VIEW_YEAR) {
-            viewTitleText.setText(
-                    "Jahresübersicht"
-            );
-
-            currentViewButton.setVisibility(
-                    View.VISIBLE
-            );
-
-            buildYearView();
-
-        } else {
-            viewTitleText.setText(
-                    "Kalender"
-            );
-
-            drawCalendar(
-                    currentEvents
-            );
+        for(int i=0;i<modeTabs.length;i++) if(modeTabs[i]!=null)UiStyle.button(modeTabs[i],activeView==i);
+        if(currentViewButton!=null){currentViewButton.setVisibility(View.VISIBLE);UiStyle.button(currentViewButton,activeView==VIEW_CALENDAR&&navigationOffsetWeeks==0);}
+        if(activeView==VIEW_AGENDA){viewTitleText.setText("Nächste Termine");buildAgendaView();}
+        else if(activeView==VIEW_YEAR){viewTitleText.setText(String.valueOf(Calendar.getInstance().get(Calendar.YEAR)));buildYearView();}
+        else{
+            Calendar start=getVisibleRangeStart();Calendar end=(Calendar)start.clone();end.add(Calendar.DAY_OF_MONTH,DISPLAY_WEEKS*7-1);
+            SimpleDateFormat fmt=new SimpleDateFormat("dd.MM.",Locale.GERMAN);
+            viewTitleText.setText(fmt.format(start.getTime())+" – "+fmt.format(end.getTime()));
+            drawCalendar(currentEvents);
         }
     }
 
@@ -1104,7 +630,7 @@ public class MainActivity extends Activity {
                             + event.getTitle()
             );
 
-            row.setTextSize(14);
+            row.setTextSize(18);
             row.setTextColor(
                     Color.BLACK
             );
@@ -1140,7 +666,7 @@ public class MainActivity extends Activity {
                     }
             );
 
-            list.addView(row);
+            list.addView(row,UiStyle.spaced(-1,-2,0,4));
             shown++;
 
             if (shown >= 30) {
@@ -1193,9 +719,7 @@ public class MainActivity extends Activity {
         yearGrid.setColumnCount(4);
 
         int width =
-                getResources()
-                        .getDisplayMetrics()
-                        .widthPixels / 4 - 8;
+                (measuredContentWidth>0?measuredContentWidth:getResources().getDisplayMetrics().widthPixels-24)/4-4;
 
         for (int monthIndex = 0;
              monthIndex < 12;
@@ -1214,7 +738,8 @@ public class MainActivity extends Activity {
                     )
             );
 
-            month.setTextSize(10);
+            month.setTextSize(11);
+            month.setTypeface(Typeface.MONOSPACE);
             month.setTextColor(
                     Color.BLACK
             );
@@ -1245,7 +770,7 @@ public class MainActivity extends Activity {
                     new GridLayout.LayoutParams();
 
             params.width = width;
-            params.height = 170;
+            params.height = Math.max(130,(measuredContentHeight>0?measuredContentHeight:510)/3-4);
             params.setMargins(
                     2,
                     2,
@@ -1273,9 +798,8 @@ public class MainActivity extends Activity {
             yearGrid.addView(month);
         }
 
-        contentContainer.addView(
-                yearGrid
-        );
+        ScrollView years=new ScrollView(this);years.addView(yearGrid);
+        contentContainer.addView(years,new LinearLayout.LayoutParams(-1,-1));
     }
 
     private String buildMiniMonth(
@@ -1390,8 +914,8 @@ public class MainActivity extends Activity {
     }
 
     private Calendar getCurrentWeekMonday() {
-        Calendar monday =
-                Calendar.getInstance();
+        Calendar monday = Calendar.getInstance(Locale.GERMAN);
+        monday.setFirstDayOfWeek(Calendar.MONDAY);monday.setMinimalDaysInFirstWeek(4);
 
         int dayOfWeek =
                 monday.get(
@@ -1414,22 +938,8 @@ public class MainActivity extends Activity {
         return monday;
     }
 
-    private int weeksBetween(
-            Calendar start,
-            Calendar end
-    ) {
-        long diff =
-                end.getTimeInMillis()
-                        - start.getTimeInMillis();
-
-        return (int) (
-                diff
-                        / (7L
-                        * 24L
-                        * 60L
-                        * 60L
-                        * 1000L)
-        );
+    private int weeksBetween(Calendar start,Calendar end){
+        return (int)Math.round((end.getTimeInMillis()-start.getTimeInMillis())/(7d*24d*60d*60d*1000d));
     }
 
     private void startNightModeController() {
@@ -2675,6 +2185,7 @@ public class MainActivity extends Activity {
 
     private void scheduleScreensaver() {
         screensaverHandler.removeCallbacks(startScreensaver);
+        if(!foreground)return;
         screensaverHandler.removeCallbacks(changeScreensaverImage);
 
         if (!screensaverEnabled) {
@@ -2689,6 +2200,7 @@ public class MainActivity extends Activity {
 
     private void scheduleAutomaticLightOff() {
         lightIdleHandler.removeCallbacks(turnLightOffAfterInactivity);
+        if(!foreground)return;
         if (!autoLightOffEnabled) {
             autoLightSleeping = false;
             return;
@@ -2743,7 +2255,7 @@ public class MainActivity extends Activity {
     private TextView screensaverStatus;
 
     private void showScreensaver() {
-        if (!screensaverEnabled
+        if (!foreground || !screensaverEnabled
                 || isFinishing()
                 || (settingsDialog != null && settingsDialog.isShowing())
                 || (weatherDialog != null && weatherDialog.isShowing())
@@ -3025,7 +2537,7 @@ public class MainActivity extends Activity {
     private LinearLayout createSettingsPage(String titleText) {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setBackgroundColor(Color.WHITE);
+        page.setBackgroundColor(UiStyle.PAPER);
         page.setPadding(26, 14, 26, 14);
 
         LinearLayout header = new LinearLayout(this);
@@ -3033,20 +2545,21 @@ public class MainActivity extends Activity {
         header.setGravity(Gravity.CENTER_VERTICAL);
 
         TextView close = new TextView(this);
-        close.setText("×");
+        close.setText("Einstellungen".equals(titleText)?"×":"‹");
         close.setTextSize(38);
         close.setTextColor(Color.BLACK);
-        close.setGravity(Gravity.CENTER);
+        close.setGravity(Gravity.CENTER);UiStyle.button(close,false);
         close.setLayoutParams(new LinearLayout.LayoutParams(80, 72));
         close.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View view) {
-                settingsDialog.dismiss();
+                settingsDialog.dismiss();if(!"Einstellungen".equals(titleText))showSettingsFullscreen();
             }
         });
 
         TextView title = new TextView(this);
         title.setText(titleText);
         title.setTextSize(28);
+        title.setTypeface(null,Typeface.BOLD);
         title.setTextColor(Color.BLACK);
         title.setGravity(Gravity.CENTER);
         title.setLayoutParams(new LinearLayout.LayoutParams(0, 72, 1));
@@ -3075,6 +2588,7 @@ public class MainActivity extends Activity {
         button.setOnClickListener(listener);
 
         TextView heading = createWeatherText(title + "  ›", 21, Color.BLACK);
+        heading.setTypeface(null,Typeface.BOLD);
         TextView detail = createWeatherText(description, 14, Color.DKGRAY);
         detail.setPadding(0, 4, 0, 0);
         button.addView(heading);
@@ -3084,7 +2598,7 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
         );
-        params.setMargins(80, 14, 80, 0);
+        params.setMargins(45, 10, 45, 0);
         button.setLayoutParams(params);
         return button;
     }
@@ -3225,7 +2739,7 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
         );
-        params.setMargins(80, 14, 80, 4);
+        params.setMargins(45, 10, 45, 4);
         button.setLayoutParams(params);
         return button;
     }
@@ -3834,6 +3348,7 @@ public class MainActivity extends Activity {
 
         view.setText(text);
         view.setTextSize(18);
+        view.setTypeface(null,Typeface.BOLD);
         view.setTextColor(Color.BLACK);
         view.setPadding(
                 10,
@@ -4030,7 +3545,7 @@ public class MainActivity extends Activity {
         }
 
         countdownText.setVisibility(View.GONE);
-        syncNowButton.setVisibility(View.GONE);
+        syncNowButton.setVisibility(View.VISIBLE);
 
         long now = System.currentTimeMillis();
         long referenceTime = lastSync > 0
@@ -4164,7 +3679,7 @@ public class MainActivity extends Activity {
             new Runnable() {
                 @Override
                 public void run() {
-                    runSync();
+                    runSync(false);
 
                     syncHandler.postDelayed(
                             this,
@@ -4184,12 +3699,15 @@ public class MainActivity extends Activity {
         syncHandler.postDelayed(automaticSync, currentSyncIntervalMs());
     }
 
-    private void runSync() {
-        if (syncRunning) {
-            return;
-        }
-
+    private void runSync(){runSync(true);}
+    private void runSync(boolean forcePublic){
+        if(syncRunning||!foreground)return;
+        boolean refreshPublic=forcePublic||lastPublicWeatherCheck==0||System.currentTimeMillis()-lastPublicWeatherCheck>=5*60*1000L;
+        if(refreshPublic)lastPublicWeatherCheck=System.currentTimeMillis();
         syncRunning = true;
+        syncFailed=false;warningFinished=!refreshPublic;
+        final long previousCalendarSync=StorageHelper.loadSyncTime(this);
+        final long previousWeatherSync=StorageHelper.loadForecastSyncTime(this);
 
         syncText.setText(
                 "Synchronisierung läuft …"
@@ -4199,19 +3717,15 @@ public class MainActivity extends Activity {
 
         updateBatteryText();
 
-        final boolean[] weatherFinished = {
-                false
-        };
+        final boolean[] weatherFinished = {!refreshPublic};
 
-        final boolean[] forecastFinished = {
-                false
-        };
+        final boolean[] forecastFinished = {!refreshPublic};
 
         final boolean[] calendarFinished = {
                 false
         };
 
-        WeatherSync.sync(
+        if(refreshPublic) WeatherSync.sync(
                 this,
                 new WeatherSync.Callback() {
                     @Override
@@ -4237,9 +3751,9 @@ public class MainActivity extends Activity {
                     public void onError(
                             Exception exception
                     ) {
-                        currentWeatherText.setText(
-                                "Graz · Wetter nicht verfügbar"
-                        );
+                        syncFailed=true;
+                        String cached=StorageHelper.loadWeather(MainActivity.this);
+                        currentWeatherText.setText(cached.endsWith("°C")?"Graz · "+cached+" (alt)":"Graz · Wetter nicht verfügbar");
 
                         weatherFinished[0] =
                                 true;
@@ -4253,7 +3767,7 @@ public class MainActivity extends Activity {
                 }
         );
 
-        WeatherForecastSync.sync(
+        if(refreshPublic) WeatherForecastSync.sync(
                 this,
                 new WeatherForecastSync.Callback() {
                     @Override
@@ -4261,6 +3775,7 @@ public class MainActivity extends Activity {
                             ArrayList<WeatherForecastSync.ForecastDay> days
                     ) {
                         forecastDays = days;
+                        if(StorageHelper.loadForecastSyncTime(MainActivity.this)==previousWeatherSync)syncFailed=true;
                         drawWeatherForecast();
 
                         forecastFinished[0] =
@@ -4277,8 +3792,8 @@ public class MainActivity extends Activity {
                     public void onError(
                             Exception exception
                     ) {
-                        if (forecastDays.size()
-                                == 0) {
+                        syncFailed=true;
+                        if (forecastDays.size() == 0) {
 
                             weatherDaysRow.removeAllViews();
 
@@ -4323,22 +3838,24 @@ public class MainActivity extends Activity {
                 }
         );
 
-        WarningSync.sync(
+        if(refreshPublic) WarningSync.sync(
                 new WarningSync.Callback() {
                     @Override
                     public void onFinished(
                             ArrayList<WarningSync.WeatherWarning> warnings
                     ) {
-                        currentWarnings = warnings;
+                        currentWarnings = warnings;warningOffline=false;warningFinished=true;
                         updateWarningCard();
+                        finishManualSyncIfReady(weatherFinished[0],forecastFinished[0],calendarFinished[0]);
                     }
 
                     @Override
                     public void onError(
                             Exception exception
                     ) {
-                        currentWarnings.clear();
+                        warningOffline=true;warningFinished=true;syncFailed=true;
                         updateWarningCard();
+                        finishManualSyncIfReady(weatherFinished[0],forecastFinished[0],calendarFinished[0]);
                     }
                 }
         );
@@ -4367,10 +3884,7 @@ public class MainActivity extends Activity {
                                         )
                                 );
 
-                        syncText.setText(
-                                "Synchronisiert: "
-                                        + formattedTime
-                        );
+                        if(syncTime==previousCalendarSync){syncFailed=true;syncText.setText(syncTime>0?"Kalender · letzter Stand "+formattedTime:"Kalender · keine aktuelle Sync");}else syncText.setText("Synchronisiert: "+formattedTime);
 
                         showActiveView();
 
@@ -4388,6 +3902,7 @@ public class MainActivity extends Activity {
                     public void onError(
                             Exception exception
                     ) {
+                        syncFailed=true;
                         syncText.setText(
                                 "Kalender nicht aktualisiert"
                         );
@@ -4414,40 +3929,25 @@ public class MainActivity extends Activity {
     ) {
         if (!weatherFinished
                 || !forecastFinished
-                || !calendarFinished) {
+                || !calendarFinished || !warningFinished) {
 
             return;
         }
 
         syncRunning = false;
-        stopSyncButtonAnimation(true);
-
-        UpdateManager.checkForUpdate(
-                MainActivity.this,
-                updateCheckRequestedByUser,
-                automaticUpdatesEnabled && !updateCheckRequestedByUser
-        );
+        stopSyncButtonAnimation(!syncFailed);
+        if(!foreground){updateCheckRequestedByUser=false;return;}
+        if(updateCheckRequestedByUser||(automaticUpdatesEnabled&&(lastAutomaticUpdateCheck==0||System.currentTimeMillis()-lastAutomaticUpdateCheck>=15*60*1000L))){
+            lastAutomaticUpdateCheck=System.currentTimeMillis();
+            UpdateManager.checkForUpdate(this,updateCheckRequestedByUser,automaticUpdatesEnabled&&!updateCheckRequestedByUser);
+        }
 
         updateCheckRequestedByUser = false;
     }
 
-    private void startSyncButtonAnimation() {
-        buttonAnimationHandler.removeCallbacks(
-                syncButtonAnimation
-        );
-
-        syncAnimationFrame = 0;
-
-        if (syncNowButton != null) {
-            syncNowButton.setText(
-                    syncAnimationFrames[0]
-            );
-        }
-
-        buttonAnimationHandler.postDelayed(
-                syncButtonAnimation,
-                350L
-        );
+    private void startSyncButtonAnimation(){
+        buttonAnimationHandler.removeCallbacksAndMessages(null);
+        if(syncNowButton!=null){syncNowButton.setText("…");syncNowButton.setEnabled(false);}
     }
 
     private final Runnable syncButtonAnimation =
@@ -4477,38 +3977,10 @@ public class MainActivity extends Activity {
                 }
             };
 
-    private void stopSyncButtonAnimation(
-            boolean successful
-    ) {
-        buttonAnimationHandler.removeCallbacks(
-                syncButtonAnimation
-        );
-
-        if (syncNowButton == null) {
-            return;
-        }
-
-        syncNowButton.setText(
-                successful
-                        ? "✓"
-                        : "!"
-        );
-
-        buttonAnimationHandler.postDelayed(
-                new Runnable() {
-                    @Override
-                    public void run() {
-                        if (!syncRunning
-                                && syncNowButton != null) {
-
-                            syncNowButton.setText(
-                                    "↻"
-                            );
-                        }
-                    }
-                },
-                2200L
-        );
+    private void stopSyncButtonAnimation(boolean successful){
+        buttonAnimationHandler.removeCallbacksAndMessages(null);
+        if(syncNowButton!=null){syncNowButton.setText(successful?"✓":"!");syncNowButton.setEnabled(true);}
+        buttonAnimationHandler.postDelayed(()->{if(!syncRunning&&syncNowButton!=null)syncNowButton.setText("↻");},1800L);
     }
 
     private void updateWarningCard() {
@@ -4518,8 +3990,9 @@ public class MainActivity extends Activity {
 
         if (currentWarnings == null
                 || currentWarnings.size() == 0) {
-            warningCard.setText("");
-            warningCard.setVisibility(View.GONE);
+            warningCard.setText(warningOffline?"WARNUNGEN OFFLINE":"Keine Warnungen");
+            warningCard.setBackground(UiStyle.panel(warningOffline?UiStyle.SOFT:Color.WHITE,UiStyle.LINE,8,1));
+            warningCard.setVisibility(View.VISIBLE);
             return;
         }
 
@@ -4542,7 +4015,7 @@ public class MainActivity extends Activity {
                         + WarningSync.typeName(warning.getType())
                         + more
                         + "\n"
-                        + period
+                        + period + (warningOffline ? " · Stand älter" : "")
         );
 
         warningCard.setBackground(
@@ -4571,15 +4044,7 @@ public class MainActivity extends Activity {
         return selected;
     }
 
-    private int warningBackgroundColor(int level) {
-        if (level >= 3) {
-            return Color.rgb(235, 125, 125);
-        }
-        if (level == 2) {
-            return Color.rgb(245, 185, 105);
-        }
-        return Color.rgb(250, 230, 120);
-    }
+    private int warningBackgroundColor(int level){return level>=3?0xffb0b0b0:level==2?0xffd5d5d5:0xffe8e8e8;}
 
     private String formatWarningTime(long seconds) {
         if (seconds <= 0L) {
@@ -4855,17 +4320,9 @@ public class MainActivity extends Activity {
                     2
             );
 
-            dayCell.setBackgroundColor(
-                    Color.TRANSPARENT
-            );
+            dayCell.setBackground(UiStyle.panel(index==0?UiStyle.SOFT:UiStyle.SURFACE,index==0?UiStyle.INK:UiStyle.LINE,9,index==0?2:1));
 
-            dayCell.setLayoutParams(
-                    new LinearLayout.LayoutParams(
-                            0,
-                            118,
-                            1
-                    )
-            );
+            LinearLayout.LayoutParams cardParams=new LinearLayout.LayoutParams(0,104,1);cardParams.setMargins(2,0,2,0);dayCell.setLayoutParams(cardParams);
 
             TextView heading =
                     new TextView(this);
@@ -4876,7 +4333,7 @@ public class MainActivity extends Activity {
                             + day.getDateShort()
             );
 
-            heading.setTextSize(11);
+            heading.setTextSize(11);heading.setTypeface(null,Typeface.BOLD);
             heading.setTextColor(Color.BLACK);
             heading.setGravity(Gravity.CENTER);
 
@@ -4888,8 +4345,8 @@ public class MainActivity extends Activity {
 
             icon.setLayoutParams(
                     new LinearLayout.LayoutParams(
-                            58,
-                            46
+                            51,
+                            38
                     )
             );
 
@@ -4903,7 +4360,7 @@ public class MainActivity extends Activity {
                             + "°"
             );
 
-            temperature.setTextSize(11);
+            temperature.setTextSize(13);temperature.setTypeface(null,Typeface.BOLD);
             temperature.setTextColor(Color.BLACK);
             temperature.setGravity(Gravity.CENTER);
 
@@ -4939,27 +4396,7 @@ public class MainActivity extends Activity {
 
             weatherDaysRow.addView(dayCell);
 
-            if (index < dayCount - 1) {
-                View divider =
-                        new View(this);
 
-                divider.setBackgroundColor(
-                        Color.rgb(
-                                215,
-                                215,
-                                215
-                        )
-                );
-
-                divider.setLayoutParams(
-                        new LinearLayout.LayoutParams(
-                                1,
-                                96
-                        )
-                );
-
-                weatherDaysRow.addView(divider);
-            }
         }
     }
 
@@ -4985,9 +4422,7 @@ public class MainActivity extends Activity {
                 LinearLayout.VERTICAL
         );
 
-        page.setBackgroundColor(
-                Color.WHITE
-        );
+        page.setBackgroundColor(UiStyle.PAPER);
 
         page.setPadding(
                 14,
@@ -5010,9 +4445,8 @@ public class MainActivity extends Activity {
                 LinearLayout.HORIZONTAL
         );
 
-        top.setGravity(
-                Gravity.CENTER_VERTICAL
-        );
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.setBackground(UiStyle.panel(Color.WHITE,UiStyle.LINE,12,1));
 
         TextView close =
                 new TextView(this);
@@ -5020,7 +4454,7 @@ public class MainActivity extends Activity {
         close.setText("×");
         close.setTextSize(36);
         close.setTextColor(Color.BLACK);
-        close.setGravity(Gravity.CENTER);
+        close.setGravity(Gravity.CENTER);UiStyle.button(close,false);
 
         close.setLayoutParams(
                 new LinearLayout.LayoutParams(
@@ -5121,6 +4555,8 @@ public class MainActivity extends Activity {
                         Color.DKGRAY
                 );
 
+        heroDate.setTypeface(null,Typeface.BOLD);
+        heroTemperature.setTypeface(null,Typeface.BOLD);
         heroText.addView(heroDate);
         heroText.addView(heroTemperature);
         heroText.addView(heroDescription);
@@ -5463,12 +4899,13 @@ public class MainActivity extends Activity {
                 );
 
         cell.addView(labelView);
+        valueView.setTypeface(null,Typeface.BOLD);
         cell.addView(valueView);
 
         GridLayout.LayoutParams params =
                 new GridLayout.LayoutParams();
 
-        params.width = 198;
+        params.width = Math.max(90,(int)((getResources().getDisplayMetrics().widthPixels-90)/2.2f-18)/2);
         params.height = 68;
 
         cell.setLayoutParams(params);
@@ -5635,7 +5072,8 @@ public class MainActivity extends Activity {
                 new TextView(this);
 
         valueView.setText(value);
-        valueView.setTextSize(15);
+        valueView.setTextSize(16);
+        valueView.setTypeface(null,Typeface.BOLD);
         valueView.setTextColor(Color.BLACK);
 
         cell.addView(labelView);
@@ -5709,7 +5147,8 @@ public class MainActivity extends Activity {
                 new TextView(this);
 
         valueView.setText(value);
-        valueView.setTextSize(16);
+        valueView.setTextSize(17);
+        valueView.setTypeface(null,Typeface.BOLD);
         valueView.setTextColor(Color.BLACK);
         valueView.setGravity(Gravity.CENTER);
 
@@ -5953,7 +5392,7 @@ public class MainActivity extends Activity {
                 new TextView(this);
 
         title.setText(text);
-        title.setTextSize(14);
+        title.setTextSize(15);title.setTypeface(null,Typeface.BOLD);
         title.setTextColor(Color.BLACK);
         title.setPadding(
                 4,
@@ -6111,9 +5550,10 @@ public class MainActivity extends Activity {
             );
         }
 
-        contentContainer.addView(
-                calendarGrid
-        );
+        ScrollView gridScroll=new ScrollView(this);
+        gridScroll.setFillViewport(false);gridScroll.setVerticalScrollBarEnabled(false);
+        gridScroll.addView(calendarGrid);
+        contentContainer.addView(gridScroll,new LinearLayout.LayoutParams(-1,-1));
     }
 
     private void addWeekdayHeadings() {
@@ -6160,34 +5600,23 @@ public class MainActivity extends Activity {
                 new TextView(this);
 
         heading.setText(text);
-        heading.setTextSize(14);
-        heading.setTextColor(
-                Color.BLACK
-        );
+        heading.setTextSize(13);
+        heading.setTypeface(null,Typeface.BOLD);
+        heading.setTextColor(Color.WHITE);
         heading.setGravity(
                 Gravity.CENTER
         );
 
         heading.setBackground(
                 createBorderDrawable(
-                        Color.rgb(
-                                220,
-                                220,
-                                220
-                        ),
-                        Color.rgb(
-                                105,
-                                105,
-                                105
-                        ),
-                        2
+                        UiStyle.INK, UiStyle.PAPER, 1
                 )
         );
 
         heading.setLayoutParams(
                 createGridParams(
                         width,
-                        40,
+                        34,
                         0
                 )
         );
@@ -6211,7 +5640,8 @@ public class MainActivity extends Activity {
                 )
         );
 
-        weekNumber.setTextSize(14);
+        weekNumber.setTextSize(13);
+        weekNumber.setTypeface(null,Typeface.BOLD);
         weekNumber.setTextColor(
                 Color.BLACK
         );
@@ -6313,9 +5743,9 @@ public class MainActivity extends Activity {
         if (currentDay) {
             bodyColor =
                     Color.rgb(
-                            205,
-                            205,
-                            205
+                            236,
+                            236,
+                            236
                     );
         } else if (weekend) {
             bodyColor =
@@ -6333,11 +5763,11 @@ public class MainActivity extends Activity {
                 createBorderDrawable(
                         bodyColor,
                         Color.rgb(
-                                105,
-                                105,
-                                105
+                                165,
+                                165,
+                                165
                         ),
-                        2
+                        currentDay ? 2 : 1
                 )
         );
 
@@ -6354,16 +5784,15 @@ public class MainActivity extends Activity {
         );
 
         dateStrip.setTextSize(13);
+        dateStrip.setTypeface(null,Typeface.BOLD);
         dateStrip.setTextColor(
                 Color.BLACK
         );
-        dateStrip.setGravity(
-                Gravity.CENTER
-        );
+        dateStrip.setGravity(Gravity.CENTER_VERTICAL|Gravity.LEFT);
         dateStrip.setPadding(
-                3,
+                6,
                 2,
-                3,
+                4,
                 2
         );
 
@@ -6373,29 +5802,23 @@ public class MainActivity extends Activity {
                 ) == 1;
 
         if (currentDay) {
-            dateStrip.setBackgroundColor(
-                    Color.rgb(
-                            130,
-                            130,
-                            130
-                    )
-            );
+            dateStrip.setBackgroundColor(UiStyle.INK);dateStrip.setTextColor(Color.WHITE);
 
         } else if (monthStart) {
             dateStrip.setBackgroundColor(
                     Color.rgb(
-                            175,
-                            175,
-                            175
+                            213,
+                            213,
+                            213
                     )
             );
 
         } else {
             dateStrip.setBackgroundColor(
                     Color.rgb(
-                            228,
-                            228,
-                            228
+                            244,
+                            244,
+                            244
                     )
             );
         }
@@ -6412,7 +5835,7 @@ public class MainActivity extends Activity {
         eventsText.setText(
                 preview.text
         );
-        eventsText.setTextSize(9);
+        eventsText.setTextSize(10);
         eventsText.setTextColor(
                 Color.BLACK
         );
@@ -6425,8 +5848,7 @@ public class MainActivity extends Activity {
                 0.92f
         );
         eventsText.setGravity(
-                Gravity.TOP
-                        | Gravity.CENTER_HORIZONTAL
+                Gravity.TOP | Gravity.LEFT
         );
         eventsText.setPadding(
                 4,
@@ -6575,9 +5997,7 @@ public class MainActivity extends Activity {
                 LinearLayout.VERTICAL
         );
 
-        page.setBackgroundColor(
-                Color.WHITE
-        );
+        page.setBackgroundColor(UiStyle.PAPER);
 
         page.setPadding(
                 18,
@@ -6593,9 +6013,7 @@ public class MainActivity extends Activity {
                 LinearLayout.HORIZONTAL
         );
 
-        header.setGravity(
-                Gravity.CENTER_VERTICAL
-        );
+        header.setGravity(Gravity.CENTER_VERTICAL);header.setBackground(UiStyle.panel(Color.WHITE,UiStyle.LINE,12,1));
 
         TextView close =
                 new TextView(this);
@@ -6603,7 +6021,7 @@ public class MainActivity extends Activity {
         close.setText("×");
         close.setTextSize(38);
         close.setTextColor(Color.BLACK);
-        close.setGravity(Gravity.CENTER);
+        close.setGravity(Gravity.CENTER);UiStyle.button(close,false);
         close.setPadding(
                 8,
                 0,
@@ -6653,7 +6071,7 @@ public class MainActivity extends Activity {
                 )
         );
 
-        dateTitle.setTextSize(28);
+        dateTitle.setTextSize(28);dateTitle.setTypeface(null,Typeface.BOLD);
         dateTitle.setTextColor(Color.BLACK);
         dateTitle.setGravity(Gravity.CENTER);
 
@@ -7135,7 +6553,7 @@ public class MainActivity extends Activity {
         );
 
         dateRange.setTextSize(12);
-        dateRange.setTextColor(Color.DKGRAY);
+        dateRange.setTextColor(Color.BLACK);dateRange.setTypeface(null,Typeface.BOLD);dateRange.setBackground(UiStyle.panel(UiStyle.SOFT,UiStyle.LINE,9,1));
         dateRange.setGravity(
                 Gravity.CENTER
         );
@@ -7176,7 +6594,7 @@ public class MainActivity extends Activity {
                 event.getTitle()
         );
 
-        title.setTextSize(17);
+        title.setTextSize(19);title.setTypeface(null,Typeface.BOLD);
         title.setTextColor(Color.BLACK);
         title.setSingleLine(false);
 
@@ -7409,6 +6827,7 @@ public class MainActivity extends Activity {
                 automaticReset
         );
 
+        if(!foreground)return;
         resetHandler.postDelayed(
                 automaticReset,
                 Math.max(1, automaticResetMinutes)
@@ -7481,53 +6900,11 @@ public class MainActivity extends Activity {
         );
     }
 
-    private int calculateWeekNumberWidth() {
-        int screenWidth =
-                getResources()
-                        .getDisplayMetrics()
-                        .widthPixels;
+    private int calculateWeekNumberWidth(){int w=measuredContentWidth>0?measuredContentWidth:getResources().getDisplayMetrics().widthPixels-24;return Math.max(40,w/18);}
 
-        return Math.max(
-                42,
-                screenWidth / 18
-        );
-    }
+    private int calculateCellWidth(){int w=measuredContentWidth>0?measuredContentWidth:getResources().getDisplayMetrics().widthPixels-24;return Math.max(22,(w-calculateWeekNumberWidth())/7);}
 
-    private int calculateCellWidth() {
-        int screenWidth =
-                getResources()
-                        .getDisplayMetrics()
-                        .widthPixels;
-
-        int availableWidth =
-                screenWidth
-                        - 20
-                        - calculateWeekNumberWidth();
-
-        return availableWidth / 7;
-    }
-
-    private int calculateDayCellHeight() {
-        int screenHeight =
-                getResources()
-                        .getDisplayMetrics()
-                        .heightPixels;
-
-        int reservedHeight = 320;
-
-        int availableHeight =
-                screenHeight
-                        - reservedHeight;
-
-        int calculated =
-                availableHeight
-                        / DISPLAY_WEEKS;
-
-        return Math.max(
-                72,
-                calculated
-        );
-    }
+    private int calculateDayCellHeight(){int h=measuredContentHeight>0?measuredContentHeight:getResources().getDisplayMetrics().heightPixels-310;return Math.max(58,(h-34)/DISPLAY_WEEKS);}
 
     private GridLayout.LayoutParams createGridParams(
             int width,
@@ -7557,24 +6934,8 @@ public class MainActivity extends Activity {
         return params;
     }
 
-    private GradientDrawable createBorderDrawable(
-            int fillColor,
-            int strokeColor,
-            int strokeWidth
-    ) {
-        GradientDrawable drawable =
-                new GradientDrawable();
-
-        drawable.setColor(
-                fillColor
-        );
-
-        drawable.setStroke(
-                strokeWidth,
-                strokeColor
-        );
-
-        return drawable;
+    private GradientDrawable createBorderDrawable(int fillColor,int strokeColor,int strokeWidth){
+        return UiStyle.panel(fillColor,strokeColor,6,strokeWidth);
     }
 
     private String formatCalendarPreviewTitle(
@@ -7665,6 +7026,21 @@ public class MainActivity extends Activity {
         }
     }
 
+    @Override protected void onResume(){
+        super.onResume();foreground=true;
+        clockHandler.removeCallbacksAndMessages(null);countdownHandler.removeCallbacksAndMessages(null);batteryHandler.removeCallbacksAndMessages(null);nightHandler.removeCallbacksAndMessages(null);
+        startClock();startCountdown();startBatteryUpdates();startNightModeController();scheduleScreensaver();scheduleAutomaticLightOff();rescheduleAutomaticSync();scheduleAutomaticReset();
+        if(initialResume||StorageHelper.loadSyncTime(this)==0||System.currentTimeMillis()-StorageHelper.loadSyncTime(this)>=currentSyncIntervalMs())runSync(false);initialResume=false;
+    }
+    @Override protected void onPause(){
+        foreground=false;
+        clockHandler.removeCallbacksAndMessages(null);countdownHandler.removeCallbacksAndMessages(null);
+        batteryHandler.removeCallbacksAndMessages(null);nightHandler.removeCallbacksAndMessages(null);
+        screensaverHandler.removeCallbacksAndMessages(null);lightIdleHandler.removeCallbacksAndMessages(null);
+        syncHandler.removeCallbacksAndMessages(null);resetHandler.removeCallbacksAndMessages(null);
+        buttonAnimationHandler.removeCallbacksAndMessages(null);
+        super.onPause();
+    }
     @Override
     protected void onDestroy() {
         super.onDestroy();
@@ -7697,9 +7073,8 @@ public class MainActivity extends Activity {
                 null
         );
 
-        lightIdleHandler.removeCallbacksAndMessages(
-                null
-        );
+        lightIdleHandler.removeCallbacksAndMessages(null);
+        screensaverHandler.removeCallbacksAndMessages(null);
 
         if (dayDialog != null
                 && dayDialog.isShowing()) {

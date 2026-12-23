@@ -27,6 +27,8 @@ public abstract class AppBaseActivity extends Activity {
 
     protected LinearLayout content;
     private final Handler resetHandler = new Handler();
+    private int requestGeneration=0;
+    protected void invalidateRequests(){requestGeneration++;}
 
     protected abstract String appTitle();
     protected abstract void buildApp();
@@ -43,60 +45,60 @@ public abstract class AppBaseActivity extends Activity {
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Color.WHITE);
-        root.setPadding(14, 10, 14, 10);
+        root.setBackgroundColor(UiStyle.PAPER);
+        root.setPadding(12, 8, 12, 6);
 
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setBackground(UiStyle.panel(Color.WHITE,UiStyle.LINE,12,1));
+        header.setPadding(6,5,6,5);
 
-        TextView home = actionButton("⌂ Startseite");
+        TextView home = actionButton("‹ HOME");
         home.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View view) { openHome(); }
         });
-        header.addView(home, new LinearLayout.LayoutParams(150, 62));
+        header.addView(home, UiStyle.spaced(112, 54, 4, 0));
 
-        TextView apps = actionButton("Apps");
+        TextView apps = actionButton("APPS");
         apps.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View view) { openApps(); }
         });
-        header.addView(apps, new LinearLayout.LayoutParams(100, 62));
+        header.addView(apps, UiStyle.spaced(95,54,4,0));
 
-        TextView title = label(appTitle(), 27, Color.BLACK);
+        TextView title = UiStyle.text(this,appTitle(),27,UiStyle.INK,true);
         title.setGravity(Gravity.CENTER);
-        header.addView(title, new LinearLayout.LayoutParams(0, 62, 1));
+        header.addView(title, new LinearLayout.LayoutParams(0, 54, 1));
 
         TextView refresh = actionButton("↻");
         refresh.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View view) { refreshApp(); }
         });
-        header.addView(refresh, new LinearLayout.LayoutParams(72, 62));
+        refresh.setContentDescription("Aktualisieren");
+        header.addView(refresh, UiStyle.spaced(66,54,4,0));
         root.addView(header);
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(12, 12, 12, 18);
+        content.setPadding(6,9,6,16);
         scroll.addView(content);
         root.addView(scroll, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
 
         setContentView(root);
         buildApp();
-        scheduleReset();
     }
 
     protected void refreshApp() {
+        invalidateRequests();
         content.removeAllViews();
         buildApp();
     }
 
     protected TextView label(String value, float size, int color) {
-        TextView view = new TextView(this);
-        view.setText(value);
-        view.setTextSize(size);
-        view.setTextColor(color);
+        TextView view = UiStyle.text(this,value,size,color,false);
         view.setPadding(10, 8, 10, 8);
         return view;
     }
@@ -104,17 +106,16 @@ public abstract class AppBaseActivity extends Activity {
     protected TextView actionButton(String value) {
         TextView view = label(value, 18, Color.BLACK);
         view.setGravity(Gravity.CENTER);
-        view.setBackground(border(Color.WHITE, Color.DKGRAY, 2));
-        view.setClickable(true);
-        view.setFocusable(true);
+        UiStyle.button(view,false);
         return view;
     }
 
     protected TextView sectionTitle(String value) {
         TextView view = label(value, 23, Color.BLACK);
         view.setGravity(Gravity.CENTER_VERTICAL);
-        view.setBackgroundColor(Color.rgb(235, 235, 235));
-        view.setPadding(16, 12, 16, 12);
+        view.setTypeface(null,android.graphics.Typeface.BOLD);
+        view.setBackground(UiStyle.panel(UiStyle.SOFT,UiStyle.LINE,9,1));
+        view.setPadding(14,10,14,10);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -127,7 +128,7 @@ public abstract class AppBaseActivity extends Activity {
         GradientDrawable drawable = new GradientDrawable();
         drawable.setColor(fill);
         drawable.setStroke(width, stroke);
-        drawable.setCornerRadius(5);
+        drawable.setCornerRadius(10);
         return drawable;
     }
 
@@ -141,6 +142,7 @@ public abstract class AppBaseActivity extends Activity {
     }
 
     protected void loadText(final String address, final TextCallback callback) {
+        final int requestTag=requestGeneration;
         new AsyncTask<Void, Void, String>() {
             private Exception error;
 
@@ -180,7 +182,7 @@ public abstract class AppBaseActivity extends Activity {
             }
 
             @Override protected void onPostExecute(String result) {
-                if (isFinishing()) return;
+                if (isFinishing() || requestTag!=requestGeneration) return;
                 if (result != null) callback.finished(result);
                 else callback.failed(error);
             }
@@ -195,6 +197,7 @@ public abstract class AppBaseActivity extends Activity {
     }
 
     private void openApps() {
+        if(this instanceof AppsActivity)return;
         Intent intent = new Intent(this, AppsActivity.class);
         intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         startActivity(intent);

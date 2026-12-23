@@ -16,39 +16,44 @@ import java.util.TimeZone;
 
 public class F1Activity extends AppBaseActivity {
 
+    private int selectedPage=0;
+    private final java.util.ArrayList<TextView> tabsList=new java.util.ArrayList<TextView>();
     private static final String API = "https://api.jolpi.ca/ergast/f1/";
 
     @Override protected String appTitle() { return "Formel 1"; }
 
     @Override protected void buildApp() {
+        tabsList.clear();
         LinearLayout tabs = new LinearLayout(this);
         tabs.setOrientation(LinearLayout.HORIZONTAL);
         addTab(tabs, "Übersicht", 0);
-        addTab(tabs, "Live", 1);
+        addTab(tabs, "Ergebnis", 1);
         addTab(tabs, "Kalender", 2);
         addTab(tabs, "WM-Stand", 3);
         content.addView(tabs);
-        showOverview();
+        showPage(selectedPage);
     }
 
     private void addTab(LinearLayout row, String title, final int page) {
         TextView tab = actionButton(title);
         tab.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View view) {
-                while (content.getChildCount() > 1) content.removeViewAt(1);
-                if (page == 0) showOverview();
-                else if (page == 1) showLive();
-                else if (page == 2) showCalendar();
-                else showStandings();
+                showPage(page);
             }
         });
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, 58, 1);
         params.setMargins(3, 0, 3, 0);
-        row.addView(tab, params);
+        row.addView(tab, params);tabsList.add(tab);
     }
 
+    private void showPage(int page){
+        selectedPage=page;invalidateRequests();
+        for(int i=0;i<tabsList.size();i++)UiStyle.button(tabsList.get(i),i==page);
+        while(content.getChildCount()>1)content.removeViewAt(1);
+        if(page==0)showOverview();else if(page==1)showLive();else if(page==2)showCalendar();else showStandings();
+    }
     private void showOverview() {
-        content.addView(sectionTitle("Aktuelles Rennwochenende"));
+        content.addView(sectionTitle("Rennwochenende"));
         showLoading("F1-Daten werden geladen …");
         loadText(API + "current.json", new TextCallback() {
             @Override public void finished(String text) {
@@ -66,11 +71,13 @@ public class F1Activity extends AppBaseActivity {
                             break;
                         }
                     }
+                    boolean previousRace=selected==null;
                     if (selected == null && races.length() > 0) {
                         selected = races.getJSONObject(races.length() - 1);
                     }
                     if (selected == null) throw new Exception("Kein Rennen gefunden");
-                    content.addView(label(selected.optString("raceName"), 27, Color.BLACK));
+                    TextView hero=UiStyle.text(F1Activity.this,(previousRace?"LETZTES RENNEN  ·  ":"NÄCHSTES RENNEN  ·  ")+selected.optString("raceName"),27,UiStyle.INK,true);
+                    hero.setPadding(12,10,12,10);UiStyle.card(hero);content.addView(hero,UiStyle.spaced(-1,-2,0,4));
                     JSONObject circuit = selected.optJSONObject("Circuit");
                     String place = circuit == null ? "" : circuit.optString("circuitName");
                     content.addView(label(place + "\n" + localDate(
@@ -93,10 +100,8 @@ public class F1Activity extends AppBaseActivity {
     }
 
     private void showLive() {
-        content.addView(sectionTitle("Live & letzte Sitzung"));
-        content.addView(label("Während einer laufenden Sitzung aktualisiert DennisOS "
-                + "diese Ansicht automatisch. Die kostenlose Live-Brücke wird als "
-                + "nächster Teil von 4.0 zugeschaltet.", 17, Color.DKGRAY));
+        content.addView(sectionTitle("Letztes Rennergebnis"));
+        content.addView(label("Offizielle veröffentlichte Ergebnisse über Jolpica; keine Echtzeit-Telemetrie.",14,UiStyle.MUTED));
         showLoading("Letztes Rennergebnis wird geladen …");
         loadText(API + "current/last/results.json", new TextCallback() {
             @Override public void finished(String text) {
@@ -172,7 +177,8 @@ public class F1Activity extends AppBaseActivity {
     private TextView resultRow(String text, int index) {
         TextView row = label(text, 18, Color.BLACK);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setBackgroundColor(index % 2 == 0 ? Color.WHITE : Color.rgb(240,240,240));
+        row.setBackground(UiStyle.panel(index%2==0?Color.WHITE:UiStyle.SOFT,UiStyle.LINE,8,1));
+        row.setLayoutParams(UiStyle.spaced(-1,-2,0,3));
         return row;
     }
 

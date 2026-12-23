@@ -77,6 +77,13 @@ public class StorageHelper {
                 );
     }
 
+    public static void saveForecastSyncTime(Context context,long time){
+        preferences(context).edit().putLong("forecast_last_sync",time).apply();
+    }
+    public static long loadForecastSyncTime(Context context){
+        return preferences(context).getLong("forecast_last_sync",0);
+    }
+
     public static void saveSyncTime(
             Context context,
             long time

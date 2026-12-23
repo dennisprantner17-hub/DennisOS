@@ -58,7 +58,7 @@ public class HoroscopeActivity extends AppBaseActivity {
         content.addView(grid, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT));
-        content.addView(label("Horoskope dienen der Unterhaltung.", 13, Color.GRAY));
+        content.addView(label("Lokal erstelltes Tageshoroskop · nur zur Unterhaltung.", 13, Color.GRAY));
     }
 
     private void addSign(GridLayout grid, final int index) {
@@ -88,7 +88,7 @@ public class HoroscopeActivity extends AppBaseActivity {
 
         String date = new SimpleDateFormat("EEEE, dd. MMMM yyyy", Locale.GERMAN)
                 .format(new Date());
-        content.addView(label(symbol(index) + "  " + SIGNS[index], 31, Color.BLACK));
+        TextView hero=UiStyle.text(this,symbol(index)+"  "+SIGNS[index],31,Color.WHITE,true);hero.setPadding(18,16,18,16);hero.setBackground(UiStyle.panel(UiStyle.INK,UiStyle.INK,12,1));content.addView(hero,UiStyle.spaced(-1,-2,0,5));
         content.addView(label(date, 16, Color.DKGRAY));
 
         int day = Integer.parseInt(new SimpleDateFormat("yyyyMMdd", Locale.US).format(new Date()));

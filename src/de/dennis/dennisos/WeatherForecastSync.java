@@ -58,11 +58,7 @@ public class WeatherForecastSync {
                 HttpURLConnection connection = null;
 
                 try {
-                    URL url = new URL(FORECAST_URL);
-
-                    connection =
-                            (HttpURLConnection)
-                                    url.openConnection();
+                    connection=NetworkSupport.open(FORECAST_URL);
 
                     connection.setConnectTimeout(15000);
                     connection.setReadTimeout(15000);
@@ -113,15 +109,11 @@ public class WeatherForecastSync {
                     String rawJson =
                             json.toString();
 
-                    StorageHelper.saveWeatherForecast(
-                            context,
-                            rawJson
-                    );
-
-                    return new Result(
-                            parseForecast(rawJson),
-                            null
-                    );
+                    ArrayList<ForecastDay> parsed=parseForecast(rawJson);
+                    if(parsed.isEmpty())throw new Exception("Leere Vorhersage");
+                    StorageHelper.saveWeatherForecast(context,rawJson);
+                    StorageHelper.saveForecastSyncTime(context,System.currentTimeMillis());
+                    return new Result(parsed,null);
 
                 } catch (Exception exception) {
                     try {
@@ -167,7 +159,7 @@ public class WeatherForecastSync {
         }.execute();
     }
 
-    private static ArrayList<ForecastDay> parseForecast(
+    static ArrayList<ForecastDay> parseForecast(
             String json
     ) throws Exception {
 

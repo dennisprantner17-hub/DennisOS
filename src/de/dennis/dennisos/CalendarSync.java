@@ -43,14 +43,7 @@ public class CalendarSync {
                 HttpURLConnection connection = null;
 
                 try {
-                    URL url =
-                            new URL(
-                                    CALENDAR_URL
-                            );
-
-                    connection =
-                            (HttpURLConnection)
-                                    url.openConnection();
+                    connection=NetworkSupport.open(CALENDAR_URL);
 
                     connection.setConnectTimeout(
                             15000
@@ -69,6 +62,7 @@ public class CalendarSync {
                             "DennisOS/2.0"
                     );
 
+                    if(connection.getResponseCode()!=200)throw new java.io.IOException("Kalenderserver nicht erreichbar");
                     InputStream input =
                             connection.getInputStream();
 
@@ -93,6 +87,7 @@ public class CalendarSync {
 
                     reader.close();
 
+                    if(!raw.toString().contains("BEGIN:VCALENDAR")||!raw.toString().contains("END:VCALENDAR"))throw new java.io.IOException("Ungültiger Kalender");
                     ArrayList<CalendarEvent> events =
                             parseCalendar(
                                     raw.toString()
@@ -161,7 +156,7 @@ public class CalendarSync {
         }.execute();
     }
 
-    private static ArrayList<CalendarEvent> parseCalendar(
+    static ArrayList<CalendarEvent> parseCalendar(
             String rawCalendar
     ) {
         ArrayList<CalendarEvent> events =
@@ -353,9 +348,8 @@ public class CalendarSync {
             String recurrenceRule,
             HashSet<String> excludedDates
     ) {
-        if (recurrenceRule == null
-                || recurrenceRule.length() == 0
-                || !recurrenceRule.contains("FREQ=WEEKLY")) {
+        String frequency=ruleValue(recurrenceRule,"FREQ");
+        if(!("DAILY".equals(frequency)||"WEEKLY".equals(frequency)||"MONTHLY".equals(frequency)||"YEARLY".equals(frequency))) {
             if (!excludedDates.contains(startDate)) {
                 events.add(new CalendarEvent(
                         title,
@@ -380,8 +374,7 @@ public class CalendarSync {
             Date parsedEnd = format.parse(endDateExclusive);
             long durationDays = Math.max(
                     1L,
-                    (parsedEnd.getTime() - parsedStart.getTime())
-                            / (24L * 60L * 60L * 1000L)
+                    Math.round((parsedEnd.getTime() - parsedStart.getTime()) / (24d * 60d * 60d * 1000d))
             );
 
             int interval = ruleInt(
@@ -411,7 +404,12 @@ public class CalendarSync {
             Calendar occurrence = Calendar.getInstance();
             occurrence.setTime(parsedStart);
 
-            int generatedCount = 0;
+            int generatedCount=0;
+            String byDay=ruleValue(recurrenceRule,"BYDAY");
+            boolean multiWeekly="WEEKLY".equals(frequency)&&!byDay.isEmpty();
+            Calendar firstMonday=(Calendar)occurrence.clone();
+            firstMonday.add(Calendar.DAY_OF_MONTH,-((firstMonday.get(Calendar.DAY_OF_WEEK)+5)%7));
+            String[] dayNames={"","SU","MO","TU","WE","TH","FR","SA"};
             while (generatedCount < maximumCount) {
                 String occurrenceStart = format.format(
                         occurrence.getTime()
@@ -423,7 +421,14 @@ public class CalendarSync {
                     break;
                 }
 
-                if (occurrenceStart.compareTo(earliestKey) >= 0
+                boolean matches=true;
+                if(multiWeekly){
+                    Calendar week=(Calendar)occurrence.clone();week.add(Calendar.DAY_OF_MONTH,-((week.get(Calendar.DAY_OF_WEEK)+5)%7));
+                    int weekNumber=(int)Math.round((week.getTimeInMillis()-firstMonday.getTimeInMillis())/(7d*24d*60d*60d*1000d));
+                    String dayName=dayNames[occurrence.get(Calendar.DAY_OF_WEEK)];
+                    matches=(weekNumber%Math.max(1,interval)==0 && (","+byDay+",").contains(","+dayName+","))||occurrenceStart.equals(startDate);
+                }
+                if (matches && occurrenceStart.compareTo(earliestKey) >= 0
                         && !excludedDates.contains(occurrenceStart)) {
                     Calendar occurrenceEnd = (Calendar) occurrence.clone();
                     occurrenceEnd.add(
@@ -441,11 +446,21 @@ public class CalendarSync {
                     ));
                 }
 
-                generatedCount++;
-                occurrence.add(
-                        Calendar.DAY_OF_MONTH,
-                        7 * Math.max(1, interval)
-                );
+                if(matches)generatedCount++;
+                int step=Math.max(1,Math.min(interval,366));
+                if("DAILY".equals(frequency))occurrence.add(Calendar.DAY_OF_MONTH,step);
+                else if("WEEKLY".equals(frequency))occurrence.add(Calendar.DAY_OF_MONTH,multiWeekly?1:7*step);
+                else {
+                    Calendar anchor=Calendar.getInstance();anchor.setTime(parsedStart);
+                    int originalDay=anchor.get(Calendar.DAY_OF_MONTH);
+                    int originalMonth=anchor.get(Calendar.MONTH);
+                    occurrence.set(Calendar.DAY_OF_MONTH,1);
+                    do{
+                        if("MONTHLY".equals(frequency))occurrence.add(Calendar.MONTH,step);
+                        else {occurrence.add(Calendar.YEAR,step);occurrence.set(Calendar.MONTH,originalMonth);}
+                    }while(originalDay>occurrence.getActualMaximum(Calendar.DAY_OF_MONTH)&&format.format(occurrence.getTime()).compareTo(latestKey)<=0);
+                    occurrence.set(Calendar.DAY_OF_MONTH,Math.min(originalDay,occurrence.getActualMaximum(Calendar.DAY_OF_MONTH)));
+                }
             }
         } catch (Exception ignored) {
             if (!excludedDates.contains(startDate)) {
@@ -520,11 +535,11 @@ public class CalendarSync {
         String value =
                 rawValue.trim();
 
-        if (value.length() >= 8) {
-            return value.substring(
-                    0,
-                    8
-            );
+        if(value.length()==16&&value.endsWith("Z")){
+            try{SimpleDateFormat utc=new SimpleDateFormat("yyyyMMdd'T'HHmmss'Z'",Locale.US);utc.setLenient(false);utc.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));Date time=utc.parse(value);return new SimpleDateFormat("yyyyMMdd",Locale.US).format(time);}catch(Exception ignored){}
+        }
+        if(value.length()>=8 && value.substring(0,8).matches("[0-9]{8}")) {
+            try{SimpleDateFormat date=new SimpleDateFormat("yyyyMMdd",Locale.US);date.setLenient(false);date.parse(value.substring(0,8));return value.substring(0,8);}catch(Exception ignored){}
         }
 
         return "";
@@ -558,9 +573,7 @@ public class CalendarSync {
             );
         }
 
-        if (startAllDay || endAllDay) {
-            return parsedEndDate;
-        }
+        if(startAllDay||endAllDay){return parsedEndDate.compareTo(startDate)>0?parsedEndDate:nextDayKey(startDate);}
 
         /*
          * Bei Terminen mit Uhrzeit liegt DTSTART und DTEND

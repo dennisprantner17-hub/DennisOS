@@ -80,22 +80,25 @@ public class LottoActivity extends AppBaseActivity {
     }
 
     private void loadResults(String game, final LinearLayout box, final boolean stars) {
-        loadText(ROOT + "results/" + game + "/3", new TextCallback() {
+        loadText(ROOT + (stars ? "results/" : "resultsnew/") + game + "/3", new TextCallback() {
             @Override public void finished(String text) {
                 removeLoading(box);
                 try {
                     JSONArray draws = new JSONArray(text);
+                    if(draws.length()==0)throw new org.json.JSONException("Keine Ziehungen verfügbar");
                     for (int i = 0; i < draws.length(); i++) {
                         JSONObject draw = draws.getJSONObject(i);
                         JSONObject result = draw.getJSONObject("results");
-                        String numbers = join(result.getJSONArray("regular"));
-                        String extra = stars
-                                ? "Sterne: " + join(result.getJSONArray("star"))
-                                : "Zusatzzahl: " + result.optString("bonus");
+                        JSONArray numbers=result.getJSONArray("regular");
+                        String extra=stars?"Sterne: "+join(result.getJSONArray("star")):"Zusatzzahl: "+result.optString("bonus");
                         String date = new SimpleDateFormat("EEEE, dd.MM.yyyy", Locale.GERMAN)
                                 .format(new Date(draw.optLong("drawTime") * 1000L));
-                        box.addView(label(date + "\n" + numbers + "\n" + extra,
-                                i == 0 ? 22 : 18, Color.BLACK));
+                        LinearLayout card=new LinearLayout(LottoActivity.this);card.setOrientation(LinearLayout.VERTICAL);
+                        card.setPadding(12,8,12,8);card.setBackground(UiStyle.panel(UiStyle.SURFACE,UiStyle.LINE,12,1));
+                        card.addView(UiStyle.text(LottoActivity.this,(i==0?"LETZTE ZIEHUNG  ·  ":"")+date,16,UiStyle.INK,true));
+                        LinearLayout balls=new LinearLayout(LottoActivity.this);balls.setOrientation(LinearLayout.HORIZONTAL);balls.setPadding(0,7,0,5);
+                        for(int j=0;j<numbers.length();j++){android.widget.TextView ball=UiStyle.text(LottoActivity.this,String.valueOf(numbers.getInt(j)),22,Color.WHITE,true);ball.setGravity(android.view.Gravity.CENTER);ball.setBackground(UiStyle.panel(UiStyle.INK,UiStyle.INK,28,1));balls.addView(ball,UiStyle.spaced(48,48,3,0));}
+                        card.addView(balls);card.addView(UiStyle.text(LottoActivity.this,extra,16,UiStyle.INK,true));box.addView(card,UiStyle.spaced(-1,-2,0,4));
                     }
                 } catch (Exception error) {
                     box.addView(label("Ziehungsergebnisse konnten nicht gelesen werden.", 18, Color.DKGRAY));
