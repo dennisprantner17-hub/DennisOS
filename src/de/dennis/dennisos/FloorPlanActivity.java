@@ -44,7 +44,8 @@ public class FloorPlanActivity extends AppBaseActivity {
     private static final String FILE = "home-floorplan.dplan";
     private static final int REQUEST_PLAN = 90;
     private Plan loaded;
-    private TextView status,quotaText;
+    private TextView status;
+    private DashboardText quotaUsedText,quotaRestText,batteryPercentText,batteryTimeText;
     private boolean importing;
     private int selected = -1;
     private PlanView currentMap;
@@ -54,7 +55,8 @@ public class FloorPlanActivity extends AppBaseActivity {
     private AlertDialog blindDialog;
     private String blindDialogName;
     private TextView blindUp,blindDown;
-    private TextView lockTile,heatMinus,heatPlus,frontlightButton;
+    private TextView lockTile,heatMinus,heatPlus;
+    private DashboardIconButton frontlightButton;
     private AlertDialog heaterDialog;
     private AqaraClient.SpecialDevices specialDevices;
     private AqaraClient.SpecialReading specialReading;
@@ -82,7 +84,7 @@ public class FloorPlanActivity extends AppBaseActivity {
         Plan(FloorPlanData data, Bitmap picture) { this.data = data; this.picture = picture; }
     }
 
-    void bindFrontlight(TextView button){
+    void bindFrontlight(DashboardIconButton button){
         frontlightButton=button;
         updateFrontlightButton();
         button.setOnClickListener(v->{
@@ -90,16 +92,46 @@ public class FloorPlanActivity extends AppBaseActivity {
                 if(status!=null)status.setText("Tolino-Frontlicht: Änderung nicht bestätigt.");
                 return;
             }
-            updateFrontlightButton();button.setEnabled(false);
+            updateFrontlightButton();updateBatteryBadge();button.setEnabled(false);
             button.postDelayed(()->{if(!isDestroyed()){button.setEnabled(true);updateFrontlightButton();}},1200L);
         });
     }
     private void updateFrontlightButton(){
         if(frontlightButton!=null){
             boolean on=DisplayPower.isOn(this);
-            frontlightButton.setText("TOLINO-LICHT\n"+(on?"EIN":"AUS"));
+            frontlightButton.setOnState(on);
             frontlightButton.setContentDescription("Tolino Frontlicht "+(on?"ausschalten":"einschalten"));
         }
+    }
+
+    private final Runnable updateBatteryTimer=new Runnable(){
+        @Override public void run(){if(visible){updateBatteryBadge();aqaraHandler.postDelayed(this,60_000L);}}
+    };
+    LinearLayout createBatteryBadge(){
+        LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(UiStyle.panel(Color.WHITE,UiStyle.LINE,10,1));card.setPadding(3,3,3,3);
+        batteryPercentText=new DashboardText(this,"AKKU —",23,true);
+        batteryTimeText=new DashboardText(this,"Wird ermittelt",18,false);
+        card.addView(batteryPercentText,new LinearLayout.LayoutParams(-1,0,1));
+        card.addView(batteryTimeText,new LinearLayout.LayoutParams(-1,0,1));
+        card.setContentDescription("Akku und geschätzte Laufzeit");
+        card.setFocusable(true);card.setOnClickListener(v->showBatteryBadge());updateBatteryBadge();return card;
+    }
+    private void updateBatteryBadge(){
+        if(batteryPercentText==null||batteryTimeText==null)return;
+        BatteryEstimator.Estimate e=BatteryMonitor.get(this).refresh();
+        batteryPercentText.setValue(e.percent<0?"AKKU —":"AKKU "+e.percent+" %");
+        batteryTimeText.setValue(e.percent<0?"Nicht verfügbar":e.plugged?"Am Strom":
+                e.available()?"ca. "+e.duration():"Laufzeit wird ermittelt");
+    }
+    private void showBatteryBadge(){
+        BatteryEstimator.Estimate e=BatteryMonitor.get(this).refresh();
+        String details=e.percent<0?"Akku nicht verfügbar":e.plugged?"Am Strom angeschlossen":
+                e.available()?"Voraussichtlich noch "+e.duration()+(e.historical?" (aus früheren Messungen)":" (gemessener Verbrauch)"):
+                "Laufzeit wird ermittelt: mindestens 30 Minuten und 2 % Entladung erforderlich.";
+        new AlertDialog.Builder(this).setTitle(e.percent<0?"Akku":("Akku "+e.percent+" %"))
+                .setMessage(details+"\n\nDie Laufzeit ist eine Schätzung anhand des tatsächlichen Verbrauchs und verändert sich bei Licht, WLAN und Nutzung.")
+                .setPositiveButton("OK",null).show();
     }
 
     @Override protected String appTitle() { return "Wohnungsplan"; }
@@ -114,27 +146,29 @@ public class FloorPlanActivity extends AppBaseActivity {
         LinearLayout toolbar = new LinearLayout(this);
         toolbar.setOrientation(LinearLayout.HORIZONTAL);
         toolbar.setGravity(Gravity.CENTER_VERTICAL);
-        TextView tag = label(loaded == null ? "DEIN ZUHAUSE" : loaded.data.title + "  /  SMART HOME",
-                19, Color.BLACK);
-        toolbar.addView(tag, new LinearLayout.LayoutParams(0, 52, 1));
-        quotaText=actionButton("");
-        quotaText.setTextSize(14);
-        quotaText.setPadding(4,3,4,3);
-        quotaText.setOnClickListener(v->showQuota());
-        toolbar.addView(quotaText,UiStyle.spaced(330,52,5,0));
+        int displayWidth=getResources().getDisplayMetrics().widthPixels;
+        DashboardLayout dimensions=new DashboardLayout(displayWidth);
+        int toolbarHeight=dimensions.rowHeight;
+        DashboardText tag=new DashboardText(this,loaded==null?"DEIN ZUHAUSE":loaded.data.title+" / SMART HOME",22,true);
+        tag.setGravity(Gravity.CENTER_VERTICAL|Gravity.LEFT);toolbar.addView(tag,new LinearLayout.LayoutParams(0,toolbarHeight,1));
+        LinearLayout quotaCard=new LinearLayout(this);quotaCard.setOrientation(LinearLayout.VERTICAL);
+        quotaCard.setPadding(3,3,3,3);quotaCard.setBackground(UiStyle.panel(Color.WHITE,UiStyle.LINE,10,1));
+        quotaUsedText=new DashboardText(this,"API lokal",20,true);
+        quotaRestText=new DashboardText(this,"Rest —",18,false);
+        quotaCard.addView(quotaUsedText,new LinearLayout.LayoutParams(-1,0,1));
+        quotaCard.addView(quotaRestText,new LinearLayout.LayoutParams(-1,0,1));
+        quotaCard.setContentDescription("Lokales API-Kontingent und Monatswechsel");quotaCard.setFocusable(true);quotaCard.setOnClickListener(v->showQuota());
+        toolbar.addView(quotaCard,UiStyle.spaced(dimensions.quota,toolbarHeight,5,0));
         updateQuota();
-        TextView wifi = actionButton("WLAN-IMPORT");
-        wifi.setContentDescription("Grundriss aus dem eigenen WLAN importieren");
-        wifi.setOnClickListener(v -> showWifiImport());
-        toolbar.addView(wifi, UiStyle.spaced(170, 52, 5, 0));
-        TextView file = actionButton("DATEI");
-        file.setContentDescription("Grundriss aus einer Datei importieren");
-        file.setOnClickListener(v -> openFile());
-        toolbar.addView(file, UiStyle.spaced(100, 52, 5, 0));
-        TextView aqara=actionButton("AQARA");
-        aqara.setContentDescription("Aqara Lampen und Rollos verbinden");
-        aqara.setOnClickListener(v -> showAqaraSettings());
-        toolbar.addView(aqara, UiStyle.spaced(140,52,5,0));
+        DashboardText wifi=new DashboardText(this,"WLAN-IMPORT",20,true);UiStyle.button(wifi,false);wifi.setPadding(4,2,4,2);
+        wifi.setContentDescription("Grundriss aus dem eigenen WLAN importieren");wifi.setOnClickListener(v->showWifiImport());
+        toolbar.addView(wifi,UiStyle.spaced(dimensions.wifi,toolbarHeight,5,0));
+        DashboardText file=new DashboardText(this,"DATEI",20,true);UiStyle.button(file,false);file.setPadding(4,2,4,2);
+        file.setContentDescription("Grundriss aus einer Datei importieren");file.setOnClickListener(v->openFile());
+        toolbar.addView(file,UiStyle.spaced(dimensions.file,toolbarHeight,5,0));
+        DashboardText aqara=new DashboardText(this,"AQARA",20,true);UiStyle.button(aqara,false);aqara.setPadding(4,2,4,2);
+        aqara.setContentDescription("Aqara Lampen und Rollos verbinden");aqara.setOnClickListener(v->showAqaraSettings());
+        toolbar.addView(aqara,UiStyle.spaced(dimensions.aqara,toolbarHeight,5,0));
         content.addView(toolbar);
         status = label(importing ? "Plan wird importiert …" : summary(),
                 17, Color.DKGRAY);
@@ -151,7 +185,7 @@ public class FloorPlanActivity extends AppBaseActivity {
 
         final Plan current = loaded;
         final PlanView map = new PlanView(this, current);
-        int height = Math.max(300, getResources().getDisplayMetrics().heightPixels - 214);
+        int height = Math.max(300, getResources().getDisplayMetrics().heightPixels - 236);
         currentMap=map;
         LinearLayout row=new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -198,7 +232,7 @@ public class FloorPlanActivity extends AppBaseActivity {
     }
 
     @Override protected void onResume(){
-        super.onResume();visible=true;DisplayPower.apply(this);updateFrontlightButton();updateQuota();queryLights();
+        super.onResume();visible=true;DisplayPower.apply(this);updateFrontlightButton();updateQuota();aqaraHandler.removeCallbacks(updateBatteryTimer);updateBatteryTimer.run();queryLights();
         if(loaded!=null){
             if(dashboardSupport==null)dashboardSupport=new DashboardSupport(this);
             dashboardSupport.resume();
@@ -206,7 +240,7 @@ public class FloorPlanActivity extends AppBaseActivity {
     }
 
     @Override protected void onPause(){
-        visible=false;startCancelled=true;updateBlindDialog();updateHeaterDialog();aqaraHandler.removeCallbacks(periodicRefresh);
+        visible=false;startCancelled=true;updateBlindDialog();updateHeaterDialog();aqaraHandler.removeCallbacks(periodicRefresh);aqaraHandler.removeCallbacks(updateBatteryTimer);
         if(dashboardSupport!=null)dashboardSupport.pause();
         super.onPause();
     }
@@ -217,7 +251,7 @@ public class FloorPlanActivity extends AppBaseActivity {
     }
 
     @Override protected void onDestroy(){
-        aqaraHandler.removeCallbacks(periodicRefresh);
+        aqaraHandler.removeCallbacks(periodicRefresh);aqaraHandler.removeCallbacks(updateBatteryTimer);
         super.onDestroy();
     }
 
@@ -268,10 +302,10 @@ public class FloorPlanActivity extends AppBaseActivity {
 
     private static String quotaNumber(int value){return java.text.NumberFormat.getIntegerInstance(java.util.Locale.GERMANY).format(value);}
     private void updateQuota(){
-        if(quotaText!=null){
+        if(quotaUsedText!=null&&quotaRestText!=null){
             AqaraQuota.Status q=new AqaraQuotaStore(this).status();
-            quotaText.setText("API lokal · "+quotaNumber(q.used)+" / "+quotaNumber(AqaraQuota.MONTH_LIMIT)
-                    +"\nRest "+quotaNumber(q.remaining)+" · "+q.daysUntilReset+" T. bis "+q.resetDate);
+            quotaUsedText.setValue("API lokal · "+quotaNumber(q.used)+" / "+quotaNumber(AqaraQuota.MONTH_LIMIT));
+            quotaRestText.setValue("Rest "+quotaNumber(q.remaining)+" · "+q.daysUntilReset+" T. bis "+q.resetDate);
         }
     }
     private void showQuota(){

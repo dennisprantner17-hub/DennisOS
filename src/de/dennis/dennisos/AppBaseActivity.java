@@ -55,42 +55,40 @@ public abstract class AppBaseActivity extends Activity {
         header.setBackground(UiStyle.panel(Color.WHITE,UiStyle.LINE,12,1));
         header.setPadding(6,5,6,5);
 
-        TextView home = actionButton(this instanceof FloorPlanActivity?"KALENDER":"‹ HOME");
-        home.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View view) {
-                if(AppBaseActivity.this instanceof FloorPlanActivity)HomeRouter.calendar(AppBaseActivity.this);
-                else openHome();
-            }
-        });
-        header.addView(home, UiStyle.spaced(112, 54, 4, 0));
-
-        TextView apps = actionButton("APPS");
-        apps.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View view) { openApps(); }
-        });
-        header.addView(apps, UiStyle.spaced(95,54,4,0));
-
-        TextView title = UiStyle.text(this,appTitle(),27,UiStyle.INK,true);
-        title.setGravity(Gravity.CENTER);
-        header.addView(title, new LinearLayout.LayoutParams(0, 54, 1));
-
-        if(this instanceof FloorPlanActivity){
-            final TextView frontlight=actionButton("");
-            frontlight.setTextSize(15);
-            ((FloorPlanActivity)this).bindFrontlight(frontlight);
-            header.addView(frontlight,UiStyle.spaced(140,54,4,0));
-            TextView settings=actionButton("⚙");
-            settings.setContentDescription("DennisOS Einstellungen");
-            settings.setOnClickListener(v->HomeRouter.settings(this));
-            header.addView(settings,UiStyle.spaced(66,54,4,0));
+        boolean dashboard=this instanceof FloorPlanActivity;
+        if(dashboard){
+            FloorPlanActivity floor=(FloorPlanActivity)this;
+            int width=getResources().getDisplayMetrics().widthPixels;
+            DashboardLayout dimensions=new DashboardLayout(width);
+            int icon=dimensions.icon,height=dimensions.rowHeight;
+            DashboardText home=new DashboardText(this,"KALENDER",21,true);
+            UiStyle.button(home,false);home.setPadding(4,2,4,2);home.setOnClickListener(v->HomeRouter.calendar(this));
+            header.addView(home,UiStyle.spaced(dimensions.home,height,4,0));
+            DashboardText apps=new DashboardText(this,"APPS",21,true);
+            UiStyle.button(apps,false);apps.setPadding(4,2,4,2);apps.setOnClickListener(v->openApps());
+            header.addView(apps,UiStyle.spaced(dimensions.apps,height,4,0));
+            DashboardText title=new DashboardText(this,appTitle(),27,true);
+            header.addView(title,new LinearLayout.LayoutParams(0,height,1));
+            LinearLayout battery=floor.createBatteryBadge();
+            header.addView(battery,UiStyle.spaced(dimensions.battery,height,4,0));
+            DashboardIconButton frontlight=new DashboardIconButton(this,DashboardIconButton.LIGHT);
+            floor.bindFrontlight(frontlight);header.addView(frontlight,UiStyle.spaced(icon,height,4,0));
+            DashboardIconButton settings=new DashboardIconButton(this,DashboardIconButton.GEAR);
+            settings.setContentDescription("DennisOS Einstellungen");settings.setOnClickListener(v->HomeRouter.settings(this));
+            header.addView(settings,UiStyle.spaced(icon,height,4,0));
+            DashboardIconButton refresh=new DashboardIconButton(this,DashboardIconButton.REFRESH);
+            refresh.setContentDescription("Aktualisieren");refresh.setOnClickListener(v->refreshApp());
+            header.addView(refresh,UiStyle.spaced(icon,height,4,0));
+        }else{
+            TextView home=actionButton("‹ HOME");home.setOnClickListener(v->openHome());
+            header.addView(home,UiStyle.spaced(112,54,4,0));
+            TextView apps=actionButton("APPS");apps.setOnClickListener(v->openApps());
+            header.addView(apps,UiStyle.spaced(95,54,4,0));
+            TextView title=UiStyle.text(this,appTitle(),27,UiStyle.INK,true);title.setGravity(Gravity.CENTER);
+            header.addView(title,new LinearLayout.LayoutParams(0,54,1));
+            TextView refresh=actionButton("↻");refresh.setOnClickListener(v->refreshApp());refresh.setContentDescription("Aktualisieren");
+            header.addView(refresh,UiStyle.spaced(66,54,4,0));
         }
-
-        TextView refresh = actionButton("↻");
-        refresh.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View view) { refreshApp(); }
-        });
-        refresh.setContentDescription("Aktualisieren");
-        header.addView(refresh, UiStyle.spaced(66,54,4,0));
         root.addView(header);
 
         ScrollView scroll = new ScrollView(this);
