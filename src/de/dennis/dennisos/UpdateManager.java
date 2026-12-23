@@ -79,8 +79,10 @@ public final class UpdateManager {
                     Void... ignored
             ) {
                 try {
+                    String versionUrl = UpdateConfig.VERSION_JSON_URL;
                     String json = downloadText(
-                            UpdateConfig.VERSION_JSON_URL
+                            versionUrl + (versionUrl.contains("?") ? "&" : "?")
+                                    + "check=" + System.currentTimeMillis()
                     );
 
                     JSONObject object =
@@ -512,6 +514,8 @@ public final class UpdateManager {
 
         connection.setConnectTimeout(15000);
         connection.setReadTimeout(15000);
+        connection.setUseCaches(false);
+        connection.setRequestProperty("Cache-Control", "no-cache");
         connection.setRequestProperty(
                 "User-Agent",
                 "DennisOS-Updater/1.0"

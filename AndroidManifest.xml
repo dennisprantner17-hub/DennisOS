@@ -38,6 +38,7 @@
         <activity android:name=".NewsActivity" android:screenOrientation="landscape" />
         <activity android:name=".HoroscopeActivity" android:screenOrientation="landscape" />
         <activity android:name=".LottoActivity" android:screenOrientation="landscape" />
+        <activity android:name=".DoomLauncherActivity" android:screenOrientation="landscape" android:exported="false" />
         <activity android:name="at.schichtwerk.tolino.MainActivity" android:screenOrientation="landscape" android:configChanges="orientation|screenSize|keyboardHidden" android:exported="false" android:label="Schichtwerk" />
 
         <receiver

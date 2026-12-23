@@ -1,0 +1,15 @@
+buildscript { repositories { google(); mavenCentral() }; dependencies { classpath 'com.android.tools.build:gradle:8.13.2' } }
+apply plugin: 'com.android.application'
+android {
+ namespace 'de.dennis.doomtolino'
+ compileSdk 19
+ defaultConfig {
+  applicationId 'de.dennis.doomtolino'
+  minSdk 19
+  targetSdk 19
+  versionCode 1
+  versionName '1.0'
+ }
+ sourceSets { main { manifest.srcFile 'AndroidManifest.xml'; java.srcDirs = ['src']; res.srcDirs = ['res']; assets.srcDirs = ['assets']; jniLibs.srcDirs = ['libs'] } }
+ compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
+}

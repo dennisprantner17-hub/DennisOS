@@ -23,6 +23,7 @@ public class AppsActivity extends AppBaseActivity {
         addApp(grid, "✦\nHOROSKOP", HoroscopeActivity.class, 1, 0);
         addApp(grid, "♣\nLOTTO", LottoActivity.class, 1, 1);
         addApp(grid, "▦\nSCHICHTWERK", at.schichtwerk.tolino.MainActivity.class, 2, 0);
+        addApp(grid, "◆\nDOOM", DoomLauncherActivity.class, 2, 1);
         content.addView(grid, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT));
