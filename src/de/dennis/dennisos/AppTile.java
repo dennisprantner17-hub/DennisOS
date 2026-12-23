@@ -5,8 +5,8 @@ import android.view.View;
 
 /** High-contrast, custom monochrome app artwork, no emoji fonts needed. */
 public final class AppTile extends View {
- private static final String[] TITLE={"FORMEL 1","NEWS","HOROSKOP","LOTTO","SCHICHTWERK","DOOM"};
- private static final String[] SUB={"RENNEN · LIVE","AKTUELL · ORF","STERNZEICHEN","6 AUS 45","DIENSTPLAN","1993 · CLASSIC"};
+ private static final String[] TITLE={"FORMEL 1","NEWS","HOROSKOP","LOTTO","SCHICHTWERK","DOOM","WOHNUNGSPLAN"};
+ private static final String[] SUB={"RENNEN · LIVE","AKTUELL · ORF","STERNZEICHEN","6 AUS 45","DIENSTPLAN","1993 · CLASSIC","LICHT · ZUHAUSE"};
  private final int kind;
  private final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
  private final Typeface bold=Typeface.create("sans-serif-condensed",Typeface.BOLD);
@@ -64,6 +64,14 @@ public final class AppTile extends View {
     fill(c,w,24,40,119,132);stroke(c,b,4,24,40,119,132);fill(c,b,24,40,119,61);
     line(c,b,6,46,29,46,48);line(c,b,6,98,29,98,48);
     for(int y=0;y<3;y++)for(int x=0;x<4;x++){int gray=(x+y)%3==0?b:(x+y)%3==1?0xffbbbbbb:w;fill(c,gray,32+x*21,69+y*19,49+x*21,85+y*19);stroke(c,b,1,32+x*21,69+y*19,49+x*21,85+y*19);}
+    break;
+   case 6:
+    // Abstract house plan, deliberately not the owner's physical layout.
+    fill(c,w,26,30,118,132);stroke(c,b,5,26,30,118,132);
+    line(c,b,4,72,30,72,76);line(c,b,4,26,76,53,76);
+    line(c,b,4,75,76,118,76);line(c,b,4,83,98,83,132);
+    circle(c,b,50,53,8,true);circle(c,b,94,53,8,true);circle(c,b,53,104,8,true);
+    line(c,b,2,45,65,55,65);line(c,b,2,89,65,99,65);line(c,b,2,48,116,58,116);
     break;
    }
  }
