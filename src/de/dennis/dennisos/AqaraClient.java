@@ -232,6 +232,43 @@ final class AqaraClient {
         writeResources(l.subjectId,new JSONArray().put(value(l.writeResourceId,turnOn?l.onValue:l.offValue)));
     }
 
+    /** A room classification is deliberately explicit: unknown/outdoor rooms never switch on. */
+    static boolean lightAutomationTarget(AqaraConfig.Light light,boolean on){
+        if(!on)return "light".equals(light.kind)||light.isFan();
+        if(!"light".equals(light.kind))return false;
+        String name=light.name.toLowerCase(Locale.ROOT);
+        int separator=name.indexOf(" – ");
+        if(separator<1)return false;
+        String room=name.substring(0,separator);
+        return new HashSet<String>(java.util.Arrays.asList("wohnzimmer","esszimmer","küche","wohnküche",
+                "gästezimmer","ankleideraum","schlafzimmer","bad","badezimmer","wc","flur","gang","vorraum",
+                "kinderzimmer","arbeitszimmer","büro","abstellraum","hauswirtschaftsraum")).contains(room);
+    }
+
+    /** Explicit group light action; only selected, visible binary mappings are addressed.
+     * Always read first, skip already-correct states, abort unknown or failed mappings.
+     */
+    GroupOutcome switchLights(Set<String> names,boolean on,StartPermission permission)throws Exception{
+        List<AqaraConfig.Light> selected=new ArrayList<AqaraConfig.Light>();
+        for(AqaraConfig.Light l:config.lights)if(names.contains(l.name)&&lightAutomationTarget(l,on))selected.add(l);
+        if(selected.size()!=names.size()||selected.isEmpty())throw new IOException("Invalid light automation mapping.");
+        if(!permission.mayStart())return new GroupOutcome(selected.size(),0,true,null);
+        Map<String,State> before=query(names);
+        for(AqaraConfig.Light l:selected)if(before.get(l.name)==null||before.get(l.name)==State.UNKNOWN)
+            return new GroupOutcome(selected.size(),0,false,new IOException("Light state unknown."));
+        final State wanted=on?State.ON:State.OFF;
+        int completed=0;Exception failure=null;boolean cancelled=false;
+        for(AqaraConfig.Light l:selected){
+            if(!permission.mayStart()){cancelled=true;break;}
+            if(before.get(l.name)==wanted){completed++;continue;}
+            try{
+                writeResources(l.subjectId,new JSONArray().put(value(l.writeResourceId,on?l.onValue:l.offValue)),permission);
+                completed++;
+            }catch(Exception e){failure=e;break;}
+        }
+        return new GroupOutcome(selected.size(),completed,cancelled,failure);
+    }
+
     private PairReading readPair(String name)throws Exception{
         return queryAll(Collections.<String>emptySet(),Collections.singleton(name)).relayPairs.get(name);
     }

@@ -51,8 +51,7 @@ public class FloorPlanActivity extends AppBaseActivity {
     private volatile boolean visible;
     private boolean querying;
     private boolean paired;
-    private AlertDialog blindDialog,groupDialog;
-    private String groupAction;
+    private AlertDialog blindDialog;
     private String blindDialogName;
     private TextView blindUp,blindDown;
 
@@ -152,7 +151,9 @@ public class FloorPlanActivity extends AppBaseActivity {
         panel.addView(heading,new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,52));
         groupTile(panel,"↓\nALLE RUNTER",()->requestGroup(AqaraClient.BlindCommand.DOWN));
         groupTile(panel,"↑\nALLE RAUF",()->requestGroup(AqaraClient.BlindCommand.UP));
-        for(int i=1;i<=3;i++){
+        groupTile(panel,"○\nALLES AUS",()->requestLightGroup(false));
+        groupTile(panel,"●\nALLES EIN",()->requestLightGroup(true));
+        for(int i=1;i<=1;i++){
             TextView empty=label("—  FREI  —",16,Color.GRAY);
             empty.setGravity(Gravity.CENTER);empty.setBackground(UiStyle.panel(UiStyle.SOFT,UiStyle.LINE,10,1));
             LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,0,1);
@@ -181,7 +182,7 @@ public class FloorPlanActivity extends AppBaseActivity {
     }
 
     @Override protected void onPause(){
-        visible=false;startCancelled=true;updateBlindDialog();updateGroupDialog();aqaraHandler.removeCallbacks(periodicRefresh);
+        visible=false;startCancelled=true;updateBlindDialog();aqaraHandler.removeCallbacks(periodicRefresh);
         if(dashboardSupport!=null)dashboardSupport.pause();
         super.onPause();
     }
@@ -282,7 +283,7 @@ public class FloorPlanActivity extends AppBaseActivity {
         liveBlinds=result==null?Collections.emptyMap():result.blinds;
         liveClimate=result==null?Collections.emptyMap():result.climate;
         lastReadElapsed=result==null?0:SystemClock.elapsedRealtime();
-        updateQuota();updateMap();updateBlindDialog();updateGroupDialog();
+        updateQuota();updateMap();updateBlindDialog();
     }
 
     private boolean freshRead(){return lastReadElapsed>0 && SystemClock.elapsedRealtime()-lastReadElapsed<=75_000L;}
@@ -312,7 +313,7 @@ public class FloorPlanActivity extends AppBaseActivity {
         if(!visible || querying || importing || !hasMappings() || loaded==null)return;
         aqaraHandler.removeCallbacks(periodicRefresh);
         final Set<String> names=planNames(),blinds=planNames(true),sensors=planSensors();
-        querying=true;updateBlindDialog();updateGroupDialog();
+        querying=true;updateBlindDialog();
         status.setText("Aqara wird aktualisiert …");
         new AsyncTask<Void,Void,AqaraClient.Snapshot>(){
             private Exception failure;
@@ -630,47 +631,53 @@ public class FloorPlanActivity extends AppBaseActivity {
         }.execute();
     }
 
-    private boolean groupKnown(){
-        if(mappedBlinds.isEmpty() || !freshRead())return false;
-        for(String name:mappedBlinds.keySet()){
-            AqaraClient.BlindState s=blindState(name);
-            if(s==AqaraClient.BlindState.UNKNOWN||s==AqaraClient.BlindState.CONFLICT)return false;
-        }
-        return true;
-    }
-
-    private void updateGroupDialog(){
-        if(groupDialog==null||!groupDialog.isShowing())return;
-        boolean ready=!querying&&!importing&&visible&&groupKnown();
-        groupDialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(ready);
-        groupDialog.setMessage(mappedBlinds.size()+" zugeordnete Rollos werden nacheinander sicher geprüft. "
-                +"Bitte freien Bewegungsbereich sicherstellen. Bei Fehler wird die Gruppe abgebrochen.\n\n"
-                +(querying?"Status wird aktualisiert …":ready?"Status bestätigt. Alle "+groupAction+" wählen."
-                :"Relaisstatus nicht bestätigt. Bitte aktualisieren."));
-    }
-
     private void requestGroup(final AqaraClient.BlindCommand command){
-        if(importing){status.setText("Bitte warte auf den Import.");return;}
+        if(importing||querying){status.setText("Bitte laufenden Vorgang abwarten, dann erneut antippen.");return;}
         if(mappedBlinds.isEmpty()){status.setText("Keine Rollos zugeordnet.");return;}
-        if(groupDialog!=null)groupDialog.dismiss();
-        String action=command==AqaraClient.BlindCommand.UP?"RAUF":"RUNTER";
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Alle Rollos "+action+"?")
-                .setMessage("Relaisstatus wird geprüft …")
-                .setNegativeButton("Abbrechen",null)
-                .setNeutralButton("Aktualisieren",null)
-                .setPositiveButton("Alle "+action,null).create();
-        groupDialog=dialog;groupAction=action;
-        dialog.setOnDismissListener(d->{if(groupDialog==dialog){groupDialog=null;groupAction=null;}});
-        dialog.show();
-        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->queryLights());
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-            if(querying||importing||!visible||!groupKnown()){
-                updateGroupDialog();if(!querying)queryLights();return;
+        if(!visible)return;
+        // A direct tap is explicit authorization for this action. The background
+        // operation performs a fresh preflight read before any movement.
+        writeGroup(command);
+    }
+
+    private void requestLightGroup(final boolean on){
+        if(importing||querying){status.setText("Bitte laufenden Vorgang abwarten, dann erneut antippen.");return;}
+        if(!visible)return;
+        final Map<String,AqaraConfig.Light> selected=new LinkedHashMap<String,AqaraConfig.Light>();
+        for(AqaraConfig.Light l:mapped.values())if(AqaraClient.lightAutomationTarget(l,on))selected.put(l.name,l);
+        if(selected.isEmpty()){status.setText("Keine passenden Lichtkreise zugeordnet.");return;}
+        final Set<String> names=new HashSet<String>(selected.keySet()),lights=planNames(),blinds=planNames(true),sensors=planSensors();
+        aqaraHandler.removeCallbacks(periodicRefresh);
+        querying=true;startCancelled=false;
+        final String action=on?"ALLES EIN":"ALLES AUS";
+        status.setText(action+" · Status wird geprüft …");
+        new AsyncTask<Void,Void,AqaraClient.Snapshot>(){
+            private AqaraClient.GroupOutcome outcome;
+            private Exception failure;
+            @Override protected AqaraClient.Snapshot doInBackground(Void... unused){
+                try{
+                    synchronized(AqaraClient.class){
+                        if(!visible||startCancelled)return null;
+                        AqaraStore store=new AqaraStore(FloorPlanActivity.this);AqaraConfig config=store.load();
+                        for(AqaraConfig.Light l:selected.values())if(!sameMapping(l,config.light(l.name)))throw new IOException("Mapping changed.");
+                        AqaraClient client=new AqaraClient(config,new AqaraHttps(FloorPlanActivity.this),store::save,System::currentTimeMillis);
+                        outcome=client.switchLights(names,on,()->visible&&!startCancelled);
+                        if(startCancelled||!visible)return null;
+                        Thread.sleep(800);
+                        return client.queryAll(lights,blinds,sensors);
+                    }
+                }catch(Exception e){failure=e;return null;}
             }
-            dialog.dismiss();writeGroup(command);
-        });
-        updateGroupDialog();
-        if(!groupKnown()&&!querying)queryLights();
+            @Override protected void onPostExecute(AqaraClient.Snapshot result){
+                querying=false;if(isDestroyed()){finishedOperation();return;}
+                applySnapshot(result);
+                int confirmed=0;
+                for(String name:names)if(lightState(name)==(on?AqaraClient.State.ON:AqaraClient.State.OFF))confirmed++;
+                status.setText(action+" · "+confirmed+"/"+names.size()+" bestätigt"
+                        +(result==null?" · "+errorText(failure):outcome!=null&&outcome.failure!=null?" · Teilweise abgebrochen":""));
+                finishedOperation();
+            }
+        }.execute();
     }
 
     private void requestAllStop(){
@@ -696,9 +703,6 @@ public class FloorPlanActivity extends AppBaseActivity {
     private void writeGroup(final AqaraClient.BlindCommand command){
         final boolean stop=command==AqaraClient.BlindCommand.STOP;
         if(querying||importing||mappedBlinds.isEmpty()||(!stop&&!visible))return;
-        if(!stop&&!groupKnown()){
-            status.setText("Gruppenstatus unbekannt. Bitte aktualisieren.");queryLights();return;
-        }
         aqaraHandler.removeCallbacks(periodicRefresh);
         final Map<String,AqaraConfig.Blind> captured=new LinkedHashMap<String,AqaraConfig.Blind>(mappedBlinds);
         final Set<String> names=new HashSet<String>(captured.keySet()),lights=planNames(),blinds=planNames(true),sensors=planSensors();
@@ -719,6 +723,14 @@ public class FloorPlanActivity extends AppBaseActivity {
                         AqaraConfig config=store.load();
                         for(AqaraConfig.Blind b:captured.values())if(!sameBlind(b,config.blind(b.name)))throw new IOException("Mapping changed.");
                         AqaraClient client=new AqaraClient(config,new AqaraHttps(FloorPlanActivity.this),store::save,System::currentTimeMillis);
+                        if(!stop){
+                            AqaraClient.Snapshot preflight=client.queryAll(Collections.<String>emptySet(),names);
+                            for(String name:names){
+                                AqaraClient.BlindState state=preflight.blinds.get(name);
+                                if(state==null||state==AqaraClient.BlindState.UNKNOWN||state==AqaraClient.BlindState.CONFLICT)
+                                    throw new IOException("Group relay status unconfirmed.");
+                            }
+                        }
                         outcome=client.moveGroup(names,command,()->visible&&!startCancelled);
                         // Explicit pending stop must run before any routine status query.
                         if(startCancelled&&!stop)return null;
