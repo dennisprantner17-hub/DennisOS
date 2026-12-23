@@ -1,7 +1,7 @@
 {
-  "versionCode": 95,
-  "versionName": "5.5.5",
-  "apkUrl": "https://raw.githubusercontent.com/dennisprantner17-hub/DennisOS/d4a4bed89de1f904500b90a9f6b6b988f979967a/DennisOS-update.apk",
-  "sha256": "b4268bd7a2198dac2bc3579b8b493987974b7c9dfd0786660cb2369cec1ed6f4",
-  "notes": "Lokales API-Kontingent: genutzt, verbleibend, Tage und Datum bis Monatswechsel; bestehender Zähler bleibt erhalten. W500 nur im Küchengrundriss, keine doppelte Seitenleistenanzeige."
+  "versionCode": 96,
+  "versionName": "5.5.6",
+  "apkUrl": "https://raw.githubusercontent.com/dennisprantner17-hub/DennisOS/63439496be8feae02e7706f4b3d77d11c3c2b36a/DennisOS-update.apk",
+  "sha256": "a2fda10782505f03772b87a7bf6feea96a8768cf2e20fd7cbbcb2a21efafa4ee",
+  "notes": "Dashboard: gezeichnete Frontlicht-, Einstellungs- und Aktualisierungssymbole, vollständig lesbare API-Kontingent-Zeilen, tatsächlicher Akkustand und geschätzte Laufzeit aus Verbrauchsmessungen."
 }
