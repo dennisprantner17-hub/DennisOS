@@ -51,6 +51,32 @@ public final class AqaraBundleQuotaTest {
         require(AqaraQuota.seeded(200,30)==200 && AqaraQuota.seeded(0,30)==30);
         require(AqaraQuota.remaining(AqaraQuota.increment(30))==99969);
         require(AqaraQuota.remaining(100001)==0);
+        // Existing v94 persisted values remain the source of truth on upgrade/restart.
+        Map<String,Object> existingPrefs=new HashMap<String,Object>();
+        existingPrefs.put("month","2026-12");existingPrefs.put("count",12345);
+        long now=utc(2026,12,23,12,0);
+        AqaraQuota.Status before=AqaraQuota.status((String)existingPrefs.get("month"),(Integer)existingPrefs.get("count"),now);
+        require(before.used==12345&&before.remaining==87655&&before.daysUntilReset==9&&"01.01.2027".equals(before.resetDate));
+        AqaraQuota.Status restarted=AqaraQuota.status((String)existingPrefs.get("month"),(Integer)existingPrefs.get("count"),now);
+        require(restarted.used==before.used&&restarted.remaining==before.remaining);
+        // Model eight transport attempts: normal status, trait status, discovery,
+        // metadata, manual write, readback, token refresh, and one failed request.
+        for(int i=0;i<8;i++)existingPrefs.put("count",AqaraQuota.increment((Integer)existingPrefs.get("count")));
+        AqaraQuota.Status after=AqaraQuota.status((String)existingPrefs.get("month"),(Integer)existingPrefs.get("count"),now);
+        require(after.used==12353&&after.remaining==87647);
+        // No API request -> no change; merely opening the counter is read-only.
+        require(AqaraQuota.status((String)existingPrefs.get("month"),(Integer)existingPrefs.get("count"),now+60000).used==12353);
+        AqaraQuota.Status end=AqaraQuota.status("2026-12",12353,utc(2026,12,31,22,59));
+        require(end.daysUntilReset==1&&end.used==12353&&"01.01.2027".equals(end.resetDate));
+        AqaraQuota.Status reset=AqaraQuota.status("2026-12",12353,utc(2026,12,31,23,0));
+        require(reset.daysUntilReset==31&&reset.used==0&&reset.remaining==100000&&"01.02.2027".equals(reset.resetDate));
+        require(AqaraQuota.status("2027-01",1,utc(2027,2,1,1,0)).daysUntilReset==28);
+        require(AqaraQuota.status("2028-02",1,utc(2028,2,1,1,0)).daysUntilReset==29);
+        require(AqaraQuota.status("2027-04",1,utc(2027,4,1,1,0)).daysUntilReset==30);
+        require(AqaraQuota.status("2027-05",1,utc(2027,5,1,1,0)).daysUntilReset==31);
+        require(AqaraQuota.status("2028-02",52,utc(2028,2,29,12,0)).daysUntilReset==1);
+        require("01.11.2027".equals(AqaraQuota.status("2027-10",52,utc(2027,10,31,12,0)).resetDate));
+        require(AqaraQuota.status("2027-01",100001,utc(2027,1,1,12,0)).remaining==0);
         // A combined plan may exceed the original 64-KiB config-only envelope.
         byte[] large=new byte[200000];Arrays.fill(large,(byte)7);
         require(Arrays.equals(large,AqaraPairing.decrypt(AqaraPairing.encrypt(large,key),key)));

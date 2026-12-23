@@ -19,9 +19,10 @@ final class AqaraQuotaStore {
             prefs.edit().putString("month",month).putInt("count",AqaraQuota.seeded(used(month),baseline)).commit();
         }
     }
-    int remaining(){
+    AqaraQuota.Status status(){
         synchronized(AqaraQuotaStore.class){
-            return AqaraQuota.remaining(used(AqaraQuota.month(System.currentTimeMillis())));
+            return AqaraQuota.status(prefs.getString("month",""),prefs.getInt("count",0),System.currentTimeMillis());
         }
     }
+    int remaining(){return status().remaining;}
 }

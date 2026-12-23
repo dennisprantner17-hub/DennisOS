@@ -54,7 +54,7 @@ public class FloorPlanActivity extends AppBaseActivity {
     private AlertDialog blindDialog;
     private String blindDialogName;
     private TextView blindUp,blindDown;
-    private TextView heaterTile,lockTile,heatMinus,heatPlus,frontlightButton;
+    private TextView lockTile,heatMinus,heatPlus,frontlightButton;
     private AlertDialog heaterDialog;
     private AqaraClient.SpecialDevices specialDevices;
     private AqaraClient.SpecialReading specialReading;
@@ -118,11 +118,10 @@ public class FloorPlanActivity extends AppBaseActivity {
                 19, Color.BLACK);
         toolbar.addView(tag, new LinearLayout.LayoutParams(0, 52, 1));
         quotaText=actionButton("");
-        quotaText.setTextSize(15);
-        quotaText.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Geschätztes API-Kontingent")
-                .setMessage("100.000 Anfragen pro Kalendermonat. DennisOS zählt eigene Versuche inklusive Status, Schalten und Token-Erneuerung. Andere Apps, Website und Nachrichten-Push fehlen. Monatswechsel nach Ortszeit Wien. Kein offizieller Aqara-Kontostand.")
-                .setPositiveButton("OK",null).show());
-        toolbar.addView(quotaText,UiStyle.spaced(235,52,5,0));
+        quotaText.setTextSize(14);
+        quotaText.setPadding(4,3,4,3);
+        quotaText.setOnClickListener(v->showQuota());
+        toolbar.addView(quotaText,UiStyle.spaced(330,52,5,0));
         updateQuota();
         TextView wifi = actionButton("WLAN-IMPORT");
         wifi.setContentDescription("Grundriss aus dem eigenen WLAN importieren");
@@ -179,10 +178,6 @@ public class FloorPlanActivity extends AppBaseActivity {
         groupTile(panel,"↑\nALLE RAUF",()->requestGroup(AqaraClient.BlindCommand.UP));
         groupTile(panel,"○\nALLES AUS",()->requestLightGroup(false));
         groupTile(panel,"●\nALLES EIN",()->requestLightGroup(true));
-        heaterTile=actionButton("KÜCHE · HEIZUNG\nIst —  ·  Soll —");
-        heaterTile.setTextSize(17);heaterTile.setOnClickListener(v->selectHeater());
-        LinearLayout.LayoutParams heat=new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,86);
-        heat.setMargins(0,5,0,5);panel.addView(heaterTile,heat);
         lockTile=label("NUKI · TÜRSTATUS\n—",15,Color.BLACK);
         lockTile.setGravity(Gravity.CENTER);lockTile.setBackground(UiStyle.panel(UiStyle.SOFT,UiStyle.LINE,10,1));
         LinearLayout.LayoutParams lock=new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,86);
@@ -203,7 +198,7 @@ public class FloorPlanActivity extends AppBaseActivity {
     }
 
     @Override protected void onResume(){
-        super.onResume();visible=true;DisplayPower.apply(this);updateFrontlightButton();queryLights();
+        super.onResume();visible=true;DisplayPower.apply(this);updateFrontlightButton();updateQuota();queryLights();
         if(loaded!=null){
             if(dashboardSupport==null)dashboardSupport=new DashboardSupport(this);
             dashboardSupport.resume();
@@ -271,11 +266,22 @@ public class FloorPlanActivity extends AppBaseActivity {
         mappedBlinds=nextBlinds;mappedSensors=nextSensors;
     }
 
+    private static String quotaNumber(int value){return java.text.NumberFormat.getIntegerInstance(java.util.Locale.GERMANY).format(value);}
     private void updateQuota(){
         if(quotaText!=null){
-            int remaining=new AqaraQuotaStore(this).remaining();
-            quotaText.setText("API Rest (geschätzt)\n"+java.text.NumberFormat.getIntegerInstance(java.util.Locale.GERMANY).format(remaining));
+            AqaraQuota.Status q=new AqaraQuotaStore(this).status();
+            quotaText.setText("API lokal · "+quotaNumber(q.used)+" / "+quotaNumber(AqaraQuota.MONTH_LIMIT)
+                    +"\nRest "+quotaNumber(q.remaining)+" · "+q.daysUntilReset+" T. bis "+q.resetDate);
         }
+    }
+    private void showQuota(){
+        AqaraQuota.Status q=new AqaraQuotaStore(this).status();
+        new AlertDialog.Builder(this).setTitle("API-Kontingent · lokale Schätzung")
+                .setMessage("Monatslimit: "+quotaNumber(AqaraQuota.MONTH_LIMIT)+"\nVerwendet: "+quotaNumber(q.used)
+                    +"\nVerbleibend: "+quotaNumber(q.remaining)+"\nNeuer Monat: "+q.resetDate+" · noch "+q.daysUntilReset+" Kalendertag(e)"
+                    +"\n\nEigene API-Anfragen werden bei jedem tatsächlichen Sendeversuch gezählt: Status, Schalten, Rücklesen, Gerätesuche, Token-Erneuerung und Fehler. Zähler bleibt bei Neustart und Update erhalten; Monatswechsel nach Ortszeit Wien."
+                    +"\n\nGeschätzter lokaler Stand inklusive des beim Verbinden hinterlegten Ausgangswerts. Anfragen anderer Apps, Website und Push-Nachrichten fehlen; kein offizieller Aqara-Kontostand.")
+                .setPositiveButton("OK",null).show();
     }
 
     private boolean hasMappings(){return !mapped.isEmpty() || !mappedBlinds.isEmpty() || !mappedSensors.isEmpty();}
@@ -388,8 +394,6 @@ public class FloorPlanActivity extends AppBaseActivity {
             case 2:return "Entriegelt";case 3:return "Falle zurückgezogen";default:return "Unbekannt";}
     }
     private void updateSpecialTiles(){
-        if(heaterTile!=null)heaterTile.setText("KÜCHE · HEIZUNG\nIst "+degree(specialReading==null?null:specialReading.current)
-                +"  ·  Soll "+degree(specialReading==null?null:specialReading.target));
         updateMap();
         if(lockTile!=null){
             String stamp=specialReading==null||specialReading.lockTime<=0?"Zeit unbekannt":
@@ -471,10 +475,11 @@ public class FloorPlanActivity extends AppBaseActivity {
         if(querying || importing){status.setText("Bitte warte, bis der Vorgang abgeschlossen ist.");return;}
         if(!paired){showPairing();return;}
         new AlertDialog.Builder(this).setTitle("Aqara · Licht & Rollos")
-                .setItems(new String[]{"Status aktualisieren","Neu verbinden","Verbindung auf diesem Gerät trennen"},
+                .setItems(new String[]{"Status aktualisieren","Küche · Heizung","Neu verbinden","Verbindung auf diesem Gerät trennen"},
                         (d,i)->{
                             if(i==0){queryLights();return;}
-                            if(i==1){showPairing();return;}
+                            if(i==1){selectHeater();return;}
+                            if(i==2){showPairing();return;}
                             new AlertDialog.Builder(this).setTitle("Lokale Verbindung trennen?")
                                     .setMessage("Die lokalen Zugangsdaten werden entfernt. Dein Aqara-Konto bleibt bestehen.")
                                     .setNegativeButton("Abbrechen",null)
