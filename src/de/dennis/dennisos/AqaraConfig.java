@@ -16,12 +16,14 @@ final class AqaraConfig {
     final long expiresAt;
     final List<Light> lights;
     final List<Blind> blinds;
+    final List<Sensor> sensors;
 
     static final class Light {
-        final String name,subjectId,resourceId,writeResourceId,onValue,offValue;
-        Light(String n,String s,String r,String w,String on,String off) {
-            name=n; subjectId=s; resourceId=r; writeResourceId=w; onValue=on; offValue=off;
+        final String name,subjectId,resourceId,writeResourceId,onValue,offValue,kind;
+        Light(String n,String s,String r,String w,String on,String off,String kind) {
+            name=n; subjectId=s; resourceId=r; writeResourceId=w; onValue=on; offValue=off;this.kind=kind;
         }
+        boolean isFan(){return "fan".equals(kind);}
     }
 
     static final class Blind {
@@ -33,10 +35,19 @@ final class AqaraConfig {
         }
     }
 
-    private AqaraConfig(String a,String k,String key,String at,String rt,long exp,List<Light> list,List<Blind> blindList) {
+    static final class Sensor {
+        final String name,subjectId,resourceId,kind,unit;
+        final double scale;
+        Sensor(String n,String s,String r,String kind,double scale,String unit){
+            name=n;subjectId=s;resourceId=r;this.kind=kind;this.scale=scale;this.unit=unit;
+        }
+    }
+
+    private AqaraConfig(String a,String k,String key,String at,String rt,long exp,List<Light> list,List<Blind> blindList,List<Sensor> sensorList) {
         appId=a;keyId=k;appKey=key;accessToken=at;refreshToken=rt;expiresAt=exp;
         lights=Collections.unmodifiableList(new ArrayList<Light>(list));
         blinds=Collections.unmodifiableList(new ArrayList<Blind>(blindList));
+        sensors=Collections.unmodifiableList(new ArrayList<Sensor>(sensorList));
     }
 
     static AqaraConfig parse(byte[] bytes) throws Exception {
@@ -51,10 +62,16 @@ final class AqaraConfig {
             if(doc.has("blinds"))throw new IOException("Ungültige Rollo-Zuordnung.");
             blindList=new JSONArray();
         }
-        if(list.length()+blindList.length()<1 || list.length()+2*blindList.length()>50)
+        JSONArray sensorList=doc.optJSONArray("sensors");
+        if(sensorList==null){
+            if(doc.has("sensors"))throw new IOException("Ungültige Sensorzuordnung.");
+            sensorList=new JSONArray();
+        }
+        if(list.length()+blindList.length()+sensorList.length()<1 || list.length()+2*blindList.length()+sensorList.length()>50)
             throw new IOException("Ungültige Gerätezuordnung.");
         List<Light> lights=new ArrayList<Light>();
         List<Blind> blinds=new ArrayList<Blind>();
+        List<Sensor> sensors=new ArrayList<Sensor>();
         Set<String> names=new HashSet<String>(),endpoints=new HashSet<String>();
         for(int i=0;i<list.length();i++){
             JSONObject l=list.getJSONObject(i);
@@ -67,7 +84,9 @@ final class AqaraConfig {
                 throw new IOException("Nur binäre Lampenressourcen werden unterstützt.");
             uniqueName(names,name);
             addResources(endpoints,subject,r,w);
-            lights.add(new Light(name,subject,r,w,on,off));
+            String kind=l.optString("kind","light");
+            if(!"light".equals(kind)&&!"fan".equals(kind))throw new IOException("Ungültige binäre Geräteart.");
+            lights.add(new Light(name,subject,r,w,on,off,kind));
         }
         for(int i=0;i<blindList.length();i++){
             JSONObject b=blindList.getJSONObject(i);
@@ -82,9 +101,25 @@ final class AqaraConfig {
             addResources(endpoints,subject,down,downWrite);
             blinds.add(new Blind(name,subject,up,down,upWrite,downWrite));
         }
+        Set<String> sensorKinds=new HashSet<String>();
+        for(int i=0;i<sensorList.length();i++){
+            JSONObject row=sensorList.getJSONObject(i);
+            String name=clean(row.getString("name"),72),subject=subject(row.getString("subjectId"));
+            String resource=resource(row.getString("resourceId")),kind=row.getString("kind"),unit=row.getString("unit");
+            double scale=row.getDouble("scale");
+            if(names.contains(name)||!sensorKinds.add(name+"|"+kind)
+                    || Double.isNaN(scale)||Double.isInfinite(scale)||scale<=0||scale>10000)
+                throw new IOException("Ungültige Sensorzuordnung.");
+            if(!("temperature".equals(kind)&&"°C".equals(unit))
+                    && !("humidity".equals(kind)&&"%".equals(unit))
+                    && !("pressure".equals(kind)&&"hPa".equals(unit)))
+                throw new IOException("Unbekannte Sensorart.");
+            addResources(endpoints,subject,resource,resource);
+            sensors.add(new Sensor(name,subject,resource,kind,scale,unit));
+        }
         return new AqaraConfig(credential(doc.getString("appId")),credential(doc.getString("keyId")),
                 credential(doc.getString("appKey")),credential(doc.getString("accessToken")),
-                credential(doc.getString("refreshToken")),expiresAt,lights,blinds);
+                credential(doc.getString("refreshToken")),expiresAt,lights,blinds,sensors);
     }
 
     private static void uniqueName(Set<String> names,String name)throws IOException{
@@ -121,22 +156,56 @@ final class AqaraConfig {
 
     AqaraConfig withTokens(String access,String refresh,long expiry) throws IOException {
         if(expiry<=0)throw new IOException("Ungültiger Gültigkeitszeitraum.");
-        return new AqaraConfig(appId,keyId,appKey,credential(access),credential(refresh),expiry,lights,blinds);
+        return new AqaraConfig(appId,keyId,appKey,credential(access),credential(refresh),expiry,lights,blinds,sensors);
     }
 
     byte[] serialize() throws Exception {
         JSONObject doc=new JSONObject().put("version",1).put("appId",appId).put("keyId",keyId)
                 .put("appKey",appKey).put("accessToken",accessToken).put("refreshToken",refreshToken)
                 .put("expiresAt",expiresAt);
-        JSONArray array=new JSONArray(),blindArray=new JSONArray();
+        JSONObject mapping=mapping();
+        return doc.put("lights",mapping.getJSONArray("lights")).put("blinds",mapping.getJSONArray("blinds"))
+                .put("sensors",mapping.getJSONArray("sensors")).toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    JSONObject mapping()throws Exception{
+        JSONArray array=new JSONArray(),blindArray=new JSONArray(),sensorArray=new JSONArray();
         for(Light l:lights)array.put(new JSONObject().put("name",l.name).put("subjectId",l.subjectId)
                 .put("resourceId",l.resourceId).put("writeResourceId",l.writeResourceId)
-                .put("onValue",l.onValue).put("offValue",l.offValue));
+                .put("onValue",l.onValue).put("offValue",l.offValue).put("kind",l.kind));
         for(Blind b:blinds)blindArray.put(new JSONObject().put("name",b.name).put("subjectId",b.subjectId)
                 .put("upResourceId",b.upResourceId).put("downResourceId",b.downResourceId)
                 .put("upWriteResourceId",b.upWriteResourceId).put("downWriteResourceId",b.downWriteResourceId)
                 .put("interlockConfirmed",true));
-        return doc.put("lights",array).put("blinds",blindArray).toString().getBytes(StandardCharsets.UTF_8);
+        for(Sensor r:sensors)sensorArray.put(new JSONObject().put("name",r.name).put("subjectId",r.subjectId)
+                .put("resourceId",r.resourceId).put("kind",r.kind).put("scale",r.scale).put("unit",r.unit));
+        return new JSONObject().put("lights",array).put("blinds",blindArray).put("sensors",sensorArray);
+    }
+
+    AqaraConfig withMapping(JSONObject mapping)throws Exception{
+        JSONObject root=new JSONObject(new String(serialize(),StandardCharsets.UTF_8));
+        AqaraConfig next=parse(root.put("lights",mapping.getJSONArray("lights"))
+                .put("blinds",mapping.getJSONArray("blinds")).put("sensors",mapping.getJSONArray("sensors"))
+                .toString().getBytes(StandardCharsets.UTF_8));
+        // Existing live control bindings must remain exactly the same in a visual/mapping OTA.
+        for(Light l:lights){
+            Light n=next.light(l.name);
+            if(n==null || !l.subjectId.equals(n.subjectId)||!l.resourceId.equals(n.resourceId)
+                    || !l.writeResourceId.equals(n.writeResourceId)||!l.onValue.equals(n.onValue)
+                    || !l.offValue.equals(n.offValue)||!l.kind.equals(n.kind))
+                throw new IOException("Existing control binding changed.");
+        }
+        for(Light n:next.lights)if(light(n.name)==null&&!n.isFan())
+            throw new IOException("Unexpected new light control.");
+        for(Blind b:blinds){
+            Blind n=next.blind(b.name);
+            if(n==null||!n.interlockConfirmed||!b.subjectId.equals(n.subjectId)
+                    || !b.upResourceId.equals(n.upResourceId)||!b.downResourceId.equals(n.downResourceId)
+                    || !b.upWriteResourceId.equals(n.upWriteResourceId)||!b.downWriteResourceId.equals(n.downWriteResourceId))
+                throw new IOException("Existing blind binding changed.");
+        }
+        if(blinds.size()!=next.blinds.size())throw new IOException("Unexpected blind control.");
+        return next;
     }
 
     Light light(String name) {

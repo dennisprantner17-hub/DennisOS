@@ -161,9 +161,29 @@ public class MainActivity extends Activity {
     private long lastPublicWeatherCheck=0,lastAutomaticUpdateCheck=0;
     private int measuredContentWidth = -1, measuredContentHeight = -1;
 
+    private boolean routeDashboardOnResume,saverFromDashboard;
+    private void readHomeIntent(Intent intent){
+        saverFromDashboard=intent!=null&&intent.getBooleanExtra(HomeRouter.SAVER,false);
+        routeDashboardOnResume=!saverFromDashboard&&(intent==null||!intent.getBooleanExtra(HomeRouter.CALENDAR,false));
+    }
+    @Override protected void onNewIntent(Intent intent){
+        super.onNewIntent(intent);setIntent(intent);readHomeIntent(intent);
+        if(foreground)routeHomeIfNeeded();
+    }
+    private void routeHomeIfNeeded(){
+        if(saverFromDashboard){
+            saverFromDashboard=false;routeDashboardOnResume=false;
+            rootLayout.post(()->{if(foreground)showScreensaver();});
+        }else if(routeDashboardOnResume){
+            routeDashboardOnResume=false;
+            if(HomeRouter.preferDashboard(this))rootLayout.post(()->{if(foreground)HomeRouter.dashboard(this);});
+        }
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        readHomeIntent(getIntent());
 
         getWindow().addFlags(
                 WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
@@ -225,7 +245,7 @@ public class MainActivity extends Activity {
         brand.setOrientation(LinearLayout.VERTICAL);
         TextView wordmark = UiStyle.text(this,"DENNIS OS",22,UiStyle.INK,true);
         brand.addView(wordmark);
-        TextView subtitle = UiStyle.text(this,"HOME DASHBOARD",10,UiStyle.MUTED,true);
+        TextView subtitle = UiStyle.text(this,"KALENDER",10,UiStyle.MUTED,true);
         brand.addView(subtitle);
         batteryText = UiStyle.text(this,"Akku …",12,UiStyle.INK,false);
         batteryText.setPadding(0,3,0,0);
@@ -259,6 +279,10 @@ public class MainActivity extends Activity {
         UiStyle.button(apps,true);
         apps.setOnClickListener(v -> { startActivity(new Intent(MainActivity.this,AppsActivity.class)); });
         quick.addView(apps,UiStyle.spaced(control+22,54,2,0));
+        TextView dashboard=createIconButton("DASHBOARD");dashboard.setTextSize(13);
+        UiStyle.button(dashboard,true);
+        dashboard.setOnClickListener(v->HomeRouter.dashboard(MainActivity.this));
+        quick.addView(dashboard,UiStyle.spaced(control+42,54,2,0));
         syncNowButton = createIconButton("↻");syncNowButton.setTextSize(26);
         syncNowButton.setContentDescription("Jetzt synchronisieren");
         syncNowButton.setOnClickListener(v -> {updateCheckRequestedByUser=false;runSync();});
@@ -2325,6 +2349,9 @@ public class MainActivity extends Activity {
                         restoreTouchInteraction.run();
                         rootLayout.postDelayed(restoreTouchInteraction, 120L);
                         rootLayout.postDelayed(restoreTouchInteraction, 500L);
+                        if(HomeRouter.preferDashboard(MainActivity.this))rootLayout.postDelayed(()->{
+                            if(foreground)HomeRouter.dashboard(MainActivity.this);
+                        },150L);
                     }
                 }
         );
@@ -2479,7 +2506,7 @@ public class MainActivity extends Activity {
         LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.HORIZONTAL);row.setGravity(Gravity.TOP);
         addSettingsCard(row,3,"Synchronisierung",pluggedSyncSeconds+" Sek. / "+batterySyncMinutes+" Min.","Kalender · Wetter · Warnungen",()->showSyncSettings());
         addSettingsCard(row,4,"Updates",automaticUpdatesEnabled?"Automatik ein":"Manuell","DennisOS online aktualisieren",()->showUpdateSettings());
-        addSettingsCard(row,5,"Startseite",automaticResetMinutes+" Min. Inaktivität","Automatische Rückkehr",()->showAutomaticResetSettings());
+        addSettingsCard(row,5,"Start-/Normalansicht",(HomeRouter.dashboardSelected(this)?"Dashboard":"Kalender")+" · "+automaticResetMinutes+" Min.","Ansicht und Rückkehr",()->showAutomaticResetSettings());
         page.addView(row);
         TextView footer=UiStyle.text(this,installedVersionLabel()+"  ·  Einstellungen werden automatisch gespeichert",12,UiStyle.MUTED,false);footer.setGravity(Gravity.CENTER);footer.setPadding(0,16,0,6);page.addView(footer);
         openSettingsPage(page);
@@ -2834,11 +2861,27 @@ public class MainActivity extends Activity {
         settingsDialog = new SettingsDialog();
 
         LinearLayout page = createSettingsPage(
-                "Rückkehr zur Startseite"
+                "Start-/Normalansicht"
         );
+        page.addView(createSettingTitle("Normale Ansicht auswählen"));
+        LinearLayout choice=new LinearLayout(this);
+        choice.setOrientation(LinearLayout.HORIZONTAL);
+        TextView dashboard=createIconButton("DASHBOARD"),calendar=createIconButton("KALENDER");
+        dashboard.setTextSize(20);calendar.setTextSize(20);
+        UiStyle.button(dashboard,HomeRouter.dashboardSelected(this));
+        UiStyle.button(calendar,!HomeRouter.dashboardSelected(this));
+        choice.addView(dashboard,new LinearLayout.LayoutParams(0,70,1));
+        choice.addView(calendar,new LinearLayout.LayoutParams(0,70,1));
+        dashboard.setOnClickListener(v->{
+            HomeRouter.setDashboard(this,true);UiStyle.button(dashboard,true);UiStyle.button(calendar,false);scheduleAutomaticReset();
+        });
+        calendar.setOnClickListener(v->{
+            HomeRouter.setDashboard(this,false);UiStyle.button(dashboard,false);UiStyle.button(calendar,true);scheduleAutomaticReset();
+        });
+        page.addView(choice);
 
         page.addView(createSettingTitle(
-                "Zurück nach letzter Bedienung"
+                "Rückkehr zur Normalansicht nach Inaktivität"
         ));
 
         final TextView value = createSettingValue(
@@ -2861,8 +2904,7 @@ public class MainActivity extends Activity {
         page.addView(delay);
 
         TextView info = createSettingLabel(
-                "Danach schließt DennisOS Wetter, Warnungen, Kalenderdetails "
-                        + "oder Einstellungen und zeigt wieder die Startseite."
+                "Die Normalansicht gilt beim Start, bei HOME und nach Inaktivität. Jede Bedienung startet den Zeitraum neu. Die direkte Kalender-/Dashboard-Taste bleibt verfügbar. Ohne privaten Wohnungsplan öffnet sich der Kalender."
         );
         info.setGravity(Gravity.CENTER);
         info.setPadding(30, 22, 30, 0);
@@ -6664,6 +6706,8 @@ public class MainActivity extends Activity {
                     }
 
                     showActiveView();
+                    if(foreground && (screensaverDialog==null||!screensaverDialog.isShowing())
+                            && HomeRouter.preferDashboard(MainActivity.this))HomeRouter.dashboard(MainActivity.this);
                 }
             };
 
@@ -6812,7 +6856,13 @@ public class MainActivity extends Activity {
         super.onResume();foreground=true;
         clockHandler.removeCallbacksAndMessages(null);countdownHandler.removeCallbacksAndMessages(null);batteryHandler.removeCallbacksAndMessages(null);nightHandler.removeCallbacksAndMessages(null);
         startClock();startCountdown();startBatteryUpdates();startNightModeController();scheduleScreensaver();scheduleAutomaticLightOff();rescheduleAutomaticSync();scheduleAutomaticReset();
+        if(!initialResume){
+            try{String raw=StorageHelper.loadCalendar(this);if(raw!=null&&!raw.isEmpty())currentEvents=CalendarSync.parseCalendar(raw);}catch(Exception ignored){}
+            try{String raw=StorageHelper.loadWeatherForecast(this);if(raw!=null&&!raw.isEmpty())forecastDays=WeatherForecastSync.parseForecast(raw);}catch(Exception ignored){}
+            if(!forecastDays.isEmpty())drawWeatherForecast();showActiveView();
+        }
         if(initialResume||StorageHelper.loadSyncTime(this)==0||System.currentTimeMillis()-StorageHelper.loadSyncTime(this)>=currentSyncIntervalMs())runSync(false);initialResume=false;
+        routeHomeIfNeeded();
     }
     @Override protected void onPause(){
         foreground=false;

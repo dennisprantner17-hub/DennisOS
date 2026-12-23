@@ -96,6 +96,32 @@ final class AqaraStore {
         }
     }
 
+    int appliedPlanCode()throws Exception{
+        synchronized(AqaraStore.class){
+            JSONObject state=readState();
+            return state==null?0:state.optInt("planUpdateCode",0);
+        }
+    }
+
+    boolean savePlanUpdate(PlanUpdate.Update update,String expectedFingerprint,int code)throws Exception{
+        synchronized(AqaraStore.class){
+            JSONObject state=readState();
+            if(state==null || state.optInt("planUpdateCode",0)>=code || !state.has("aqara"))return false;
+            byte[] current=encode(state.getJSONObject("plan"));
+            if(!expectedFingerprint.equals(PlanUpdate.fingerprint(FloorPlanData.parse(current))))return false;
+            // Preserve the currently stored tokens, only change authenticated mapping arrays.
+            AqaraConfig old=AqaraConfig.parse(encode(state.getJSONObject("aqara")));
+            AqaraConfig updated=old.withMapping(update.mapping);
+            AqaraBundle.validateMappings(updated,FloorPlanData.parse(update.plan));
+            state.put("previousPlan",state.getJSONObject("plan"));
+            state.put("plan",new JSONObject(new String(update.plan,StandardCharsets.UTF_8)));
+            state.put("aqara",new JSONObject(new String(updated.serialize(),StandardCharsets.UTF_8)));
+            state.put("planUpdateCode",code);
+            write(stateFile,encode(state));
+            return true;
+        }
+    }
+
     void clear()throws Exception{
         synchronized(AqaraStore.class){
             JSONObject state=readState();

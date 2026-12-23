@@ -27,6 +27,9 @@ final class FloorPlanData {
             this.y = y;
         }
         boolean isBlind(){return "blind".equals(kind);}
+        boolean isFan(){return "fan".equals(kind);}
+        boolean isSensor(){return "sensor".equals(kind);}
+        boolean isBinary(){return "light".equals(kind)||isFan();}
     }
 
     private FloorPlanData(String title, String image, List<Light> lights) {
@@ -65,7 +68,7 @@ final class FloorPlanData {
                     || Double.isNaN(y) || Double.isInfinite(y) || y < 0 || y > 1)
                 throw new IOException("Ungültige Lampenposition.");
             String kind=item.optString("kind","light");
-            if(!"light".equals(kind)&&!"blind".equals(kind))throw new IOException("Unbekannte Symbolart.");
+            if(!"light".equals(kind)&&!"blind".equals(kind)&&!"fan".equals(kind)&&!"sensor".equals(kind))throw new IOException("Unbekannte Symbolart.");
             String previous=kinds.put(name,kind);
             if(previous!=null && !previous.equals(kind))throw new IOException("Doppelte Symbolart.");
             lights.add(new Light(name, x, y, kind));

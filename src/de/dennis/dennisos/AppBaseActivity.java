@@ -55,9 +55,12 @@ public abstract class AppBaseActivity extends Activity {
         header.setBackground(UiStyle.panel(Color.WHITE,UiStyle.LINE,12,1));
         header.setPadding(6,5,6,5);
 
-        TextView home = actionButton("‹ HOME");
+        TextView home = actionButton(this instanceof FloorPlanActivity?"KALENDER":"‹ HOME");
         home.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View view) { openHome(); }
+            @Override public void onClick(View view) {
+                if(AppBaseActivity.this instanceof FloorPlanActivity)HomeRouter.calendar(AppBaseActivity.this);
+                else openHome();
+            }
         });
         header.addView(home, UiStyle.spaced(112, 54, 4, 0));
 
@@ -190,12 +193,7 @@ public abstract class AppBaseActivity extends Activity {
         }.execute();
     }
 
-    private void openHome() {
-        Intent intent = new Intent(this, MainActivity.class);
-        intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        startActivity(intent);
-        finish();
-    }
+    private void openHome() { HomeRouter.home(this); }
 
     private void openApps() {
         if(this instanceof AppsActivity)return;
@@ -207,6 +205,7 @@ public abstract class AppBaseActivity extends Activity {
 
     private void scheduleReset() {
         resetHandler.removeCallbacksAndMessages(null);
+        if(this instanceof FloorPlanActivity && HomeRouter.dashboardSelected(this))return;
         int minutes = getSharedPreferences("DennisOS_Settings", MODE_PRIVATE)
                 .getInt("automatic_reset_minutes", 1);
         resetHandler.postDelayed(new Runnable() {

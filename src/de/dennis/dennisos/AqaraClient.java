@@ -69,10 +69,11 @@ final class AqaraClient {
     static final class Snapshot {
         final Map<String,State> lights;
         final Map<String,BlindState> blinds;
+        final Map<String,Map<String,Double>> climate;
         private final Map<String,PairReading> relayPairs;
-        Snapshot(Map<String,State> l,Map<String,BlindState> b,Map<String,PairReading> p){
+        Snapshot(Map<String,State> l,Map<String,BlindState> b,Map<String,PairReading> p,Map<String,Map<String,Double>> c){
             lights=Collections.unmodifiableMap(l);blinds=Collections.unmodifiableMap(b);
-            relayPairs=Collections.unmodifiableMap(p);
+            relayPairs=Collections.unmodifiableMap(p);climate=Collections.unmodifiableMap(c);
         }
     }
 
@@ -132,6 +133,12 @@ final class AqaraClient {
     }
 
     Snapshot queryAll(Set<String> lightNames,Set<String> blindNames)throws Exception{
+        return queryAll(lightNames,blindNames,Collections.<String>emptySet());
+    }
+
+    Snapshot queryAll(Set<String> lightNames,Set<String> blindNames,Set<String> sensorNames)throws Exception{
+        List<AqaraConfig.Sensor> selectedSensors=new ArrayList<AqaraConfig.Sensor>();
+        Map<String,Map<String,Double>> climate=new LinkedHashMap<String,Map<String,Double>>();
         List<AqaraConfig.Light> selected=new ArrayList<AqaraConfig.Light>();
         List<AqaraConfig.Blind> selectedBlinds=new ArrayList<AqaraConfig.Blind>();
         Map<String,State> states=new LinkedHashMap<String,State>();
@@ -148,7 +155,12 @@ final class AqaraClient {
             addQueryResource(groups,requested,b.subjectId,b.upResourceId);
             addQueryResource(groups,requested,b.subjectId,b.downResourceId);
         }
-        if(groups.isEmpty())return new Snapshot(states,blindStates,pairs);
+        for(AqaraConfig.Sensor r:config.sensors)if(sensorNames.contains(r.name)){
+            selectedSensors.add(r);
+            if(!climate.containsKey(r.name))climate.put(r.name,new LinkedHashMap<String,Double>());
+            addQueryResource(groups,requested,r.subjectId,r.resourceId);
+        }
+        if(groups.isEmpty())return new Snapshot(states,blindStates,pairs,climate);
         JSONArray resources=new JSONArray();
         for(Map.Entry<String,JSONArray> item:groups.entrySet())
             resources.put(new JSONObject().put("subjectId",item.getKey()).put("resourceIds",item.getValue()));
@@ -180,7 +192,18 @@ final class AqaraClient {
                     values.get(key(b.subjectId,b.downResourceId)));
             pairs.put(b.name,pair);blindStates.put(b.name,pair.state());
         }
-        return new Snapshot(states,blindStates,pairs);
+        for(AqaraConfig.Sensor r:selectedSensors){
+            Reading reading=values.get(key(r.subjectId,r.resourceId));
+            if(reading==null)continue;
+            try{
+                double v=Double.parseDouble(reading.value)*r.scale;
+                boolean valid=!Double.isNaN(v)&&!Double.isInfinite(v)&&
+                        ("temperature".equals(r.kind)?v>=-80&&v<=100:
+                         "humidity".equals(r.kind)?v>=0&&v<=100:v>=300&&v<=1200);
+                if(valid)climate.get(r.name).put(r.kind,v);
+            }catch(NumberFormatException ignored){}
+        }
+        return new Snapshot(states,blindStates,pairs,climate);
     }
 
     private JSONObject value(String id,String data)throws Exception {
@@ -211,6 +234,40 @@ final class AqaraClient {
 
     private void bothOff(AqaraConfig.Blind b)throws Exception{
         writeResources(b.subjectId,new JSONArray().put(value(b.upWriteResourceId,"0")).put(value(b.downWriteResourceId,"0")));
+    }
+
+    static final class GroupOutcome {
+        final int total,completed;
+        final boolean cancelled;
+        final Exception failure;
+        GroupOutcome(int total,int completed,boolean cancelled,Exception failure){
+            this.total=total;this.completed=completed;this.cancelled=cancelled;this.failure=failure;
+        }
+    }
+
+    /** Explicit group action, never an unattended automation. A movement stops at its first
+     * unresolved failure; explicit STOP attempts both-off on each mapped pair even if another fails.
+     */
+    GroupOutcome moveGroup(Set<String> names,BlindCommand command,StartPermission permission)throws Exception{
+        if(command==null || names.isEmpty())throw new IOException("No blinds mapped.");
+        List<AqaraConfig.Blind> list=new ArrayList<AqaraConfig.Blind>();
+        for(AqaraConfig.Blind b:config.blinds)if(names.contains(b.name)&&b.interlockConfirmed)list.add(b);
+        if(list.size()!=names.size())throw new IOException("Group mapping changed.");
+        int completed=0;Exception failure=null;boolean cancelled=false;
+        for(AqaraConfig.Blind b:list){
+            if(command!=BlindCommand.STOP && !permission.mayStart()){
+                cancelled=true;break;
+            }
+            try{
+                moveBlind(b.name,command,names,permission);
+                completed++;
+            }catch(Exception e){
+                if(failure==null)failure=e;
+                if(command!=BlindCommand.STOP)break;
+            }
+        }
+        if(command!=BlindCommand.STOP && !permission.mayStart())cancelled=true;
+        return new GroupOutcome(list.size(),completed,cancelled,failure);
     }
 
     /**
