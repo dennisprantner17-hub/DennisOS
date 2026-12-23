@@ -1,7 +1,7 @@
 {
-  "versionCode": 81,
-  "versionName": "4.0.2",
-  "apkUrl": "https://raw.githubusercontent.com/dennisprantner17-hub/DennisOS/b52d0aa029f6870e1ef1d9bdcf72e7f0f31e4fea/DennisOS-update.apk",
-  "sha256": "7603588e77838bd268a623e700a6145fcb68e6a5ad6595f47fa924a8ff9a284e",
-  "notes": "Neue App Schichtwerk im DennisOS-Apps-Menü: Übersicht, Dienstplan, Statistik und Einstellungen, für E-Ink optimiert. Unterstützt 4er-, 5er- und 6er-Rad sowie Wechseldienst."
+  "versionCode": 82,
+  "versionName": "4.0.3",
+  "apkUrl": "https://raw.githubusercontent.com/dennisprantner17-hub/DennisOS/be51fec13739db5e89b81299e4a43d153bab3cff/DennisOS-update.apk",
+  "sha256": "22e6f05b473f2c1e2ef9495be1ec21b088eff8eff7cffb012960c2beb10f82d7",
+  "notes": "DOOM im DennisOS-Apps-Menü: original Shareware 1.9 mit 9 Levels, Touch-Steuerung und E-Ink-Bildrate. Beim ersten Start ist eine einmalige Spielinstallation erforderlich. Schichtwerk bleibt erhalten. Updateprüfung ohne veralteten Zwischenspeicher."
 }
