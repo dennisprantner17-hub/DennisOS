@@ -1,7 +1,7 @@
 {
-  "versionCode": 94,
-  "versionName": "5.5.4",
-  "apkUrl": "https://raw.githubusercontent.com/dennisprantner17-hub/DennisOS/8a83d6760706e149f4c46efb3d465ff7ae21021b/DennisOS-update.apk",
-  "sha256": "d508a3f834606006f7082241ffb08abc933a7561d4a92ad2229239883bafb237",
-  "notes": "Ist-/Solltemperatur direkt im Küchen-Grundriss; antippen zum Einstellen. Dashboard mit Einstellungen und Tolino-Frontlicht-Schalter. Keine neuen privaten Daten im Update."
+  "versionCode": 95,
+  "versionName": "5.5.5",
+  "apkUrl": "https://raw.githubusercontent.com/dennisprantner17-hub/DennisOS/d4a4bed89de1f904500b90a9f6b6b988f979967a/DennisOS-update.apk",
+  "sha256": "b4268bd7a2198dac2bc3579b8b493987974b7c9dfd0786660cb2369cec1ed6f4",
+  "notes": "Lokales API-Kontingent: genutzt, verbleibend, Tage und Datum bis Monatswechsel; bestehender Zähler bleibt erhalten. W500 nur im Küchengrundriss, keine doppelte Seitenleistenanzeige."
 }
