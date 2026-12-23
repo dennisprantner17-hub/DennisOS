@@ -52,8 +52,14 @@ android {
         targetCompatibility JavaVersion.VERSION_1_8
     }
 
+    // This OTA is sideloaded on a KitKat e-reader, not distributed through Google Play.
+    lint { disable 'ExpiredTargetSdkVersion' }
+
     buildTypes {
         debug {
+            // OTA keeps the original signing certificate, but private Aqara credentials
+            // must not be readable through ordinary adb run-as debugging.
+            debuggable false
             signingConfig signingConfigs.debug
         }
     }

@@ -17,6 +17,7 @@
 
     <application
         android:label="DennisOS"
+        android:allowBackup="false"
         android:theme="@android:style/Theme.Holo.Light.NoActionBar">
 
         <activity
