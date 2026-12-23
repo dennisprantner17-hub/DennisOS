@@ -11,10 +11,11 @@ import javax.crypto.Mac;
 import javax.crypto.spec.IvParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 import org.json.JSONObject;
+import org.json.JSONArray;
 
 /** Authenticated private plan-only OTA. No account keys, credentials or plaintext geometry in the APK. */
 final class PlanUpdate {
-    static final int CODE=90;
+    static final int CODE=91;
     static final int LIMIT=2*1024*1024;
     private static final byte[] MAGIC="DPU1".getBytes(StandardCharsets.US_ASCII);
     private static void string(MessageDigest digest,String value){
@@ -43,16 +44,18 @@ final class PlanUpdate {
     private static boolean existingMarkersUnchanged(FloorPlanData old,FloorPlanData next){
         Map<String,Integer> before=markerCounts(old),after=markerCounts(next);
         for(Map.Entry<String,Integer> e:before.entrySet())if(!e.getValue().equals(after.get(e.getKey())))return false;
-        for(String key:after.keySet())if(!before.containsKey(key)&&!key.startsWith("fan|")&&!key.startsWith("sensor|"))return false;
+        for(String key:after.keySet())if(!before.containsKey(key)&&!key.startsWith("fan|")&&!key.startsWith("sensor|")&&!key.startsWith("light|"))return false;
         return true;
     }
 
-    static byte[] payload(byte[] oldPlan,byte[] newPlan,AqaraConfig newConfig)throws Exception{
+    static byte[] payload(byte[] oldPlan,byte[] newPlan,AqaraConfig newConfig,byte[]... otherPlans)throws Exception{
         FloorPlanData old=FloorPlanData.parse(oldPlan),next=FloorPlanData.parse(newPlan);
         if(!existingMarkersUnchanged(old,next))throw new IOException("Existing marker set changed.");
         AqaraBundle.validateMappings(newConfig,next);
+        JSONArray fingerprints=new JSONArray().put(fingerprint(old));
+        for(byte[] bytes:otherPlans){FloorPlanData prior=FloorPlanData.parse(bytes);if(!existingMarkersUnchanged(prior,next))throw new IOException("Existing marker set changed.");fingerprints.put(fingerprint(prior));}
         return new JSONObject().put("version",1).put("updateCode",CODE)
-                .put("fromFingerprint",fingerprint(old))
+                .put("fromFingerprints",fingerprints)
                 .put("plan",new JSONObject(new String(newPlan,StandardCharsets.UTF_8)))
                 .put("mapping",newConfig.mapping())
                 .toString().getBytes(StandardCharsets.UTF_8);
@@ -68,7 +71,10 @@ final class PlanUpdate {
         if(appliedCode>=CODE)return null;
         JSONObject doc=new JSONObject(new String(plain,StandardCharsets.UTF_8));
         if(doc.getInt("version")!=1 || doc.getInt("updateCode")!=CODE
-                || !fingerprint(current).equals(doc.getString("fromFingerprint")))return null;
+                )return null;
+        String actual=fingerprint(current);boolean matches=false;JSONArray allowed=doc.getJSONArray("fromFingerprints");
+        for(int i=0;i<allowed.length();i++)if(actual.equals(allowed.getString(i)))matches=true;
+        if(!matches)return null;
         byte[] plan=doc.getJSONObject("plan").toString().getBytes(StandardCharsets.UTF_8);
         FloorPlanData next=FloorPlanData.parse(plan);
         if(!existingMarkersUnchanged(current,next))throw new IOException("Existing marker set changed.");

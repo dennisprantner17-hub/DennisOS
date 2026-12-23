@@ -47,7 +47,7 @@ public final class PlanUpdateTest {
         AqaraConfig merged=oldConfig.withMapping(update.mapping);
         require(merged.lights.size()==2 && merged.sensors.size()==1 && merged.blinds.size()==1);
         require(merged.accessToken.equals(oldConfig.accessToken)&&merged.refreshToken.equals(oldConfig.refreshToken)&&merged.expiresAt==oldConfig.expiresAt);
-        require(PlanUpdate.updatedPlan(payload,FloorPlanData.parse(old),90)==null);
+        require(PlanUpdate.updatedPlan(payload,FloorPlanData.parse(old),PlanUpdate.CODE)==null);
         require(PlanUpdate.updatedPlan(payload,FloorPlanData.parse(next),0)==null);
         rejects(()->PlanUpdate.decrypt(encrypted,"different-key-that-is-long-enough"));
         for(int i:new int[]{0,5,21,encrypted.length-1}){

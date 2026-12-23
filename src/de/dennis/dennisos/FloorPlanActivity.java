@@ -51,6 +51,11 @@ public class FloorPlanActivity extends AppBaseActivity {
     private volatile boolean visible;
     private boolean querying;
     private boolean paired;
+    private AlertDialog blindDialog,groupDialog;
+    private String groupAction;
+    private String blindDialogName;
+    private TextView blindUp,blindDown;
+
     private Map<String,AqaraConfig.Light> mapped=Collections.emptyMap();
     private Map<String,AqaraClient.State> live=Collections.emptyMap();
     private Map<String,AqaraConfig.Blind> mappedBlinds=Collections.emptyMap();
@@ -176,7 +181,7 @@ public class FloorPlanActivity extends AppBaseActivity {
     }
 
     @Override protected void onPause(){
-        visible=false;startCancelled=true;aqaraHandler.removeCallbacks(periodicRefresh);
+        visible=false;startCancelled=true;updateBlindDialog();updateGroupDialog();aqaraHandler.removeCallbacks(periodicRefresh);
         if(dashboardSupport!=null)dashboardSupport.pause();
         super.onPause();
     }
@@ -277,7 +282,7 @@ public class FloorPlanActivity extends AppBaseActivity {
         liveBlinds=result==null?Collections.emptyMap():result.blinds;
         liveClimate=result==null?Collections.emptyMap():result.climate;
         lastReadElapsed=result==null?0:SystemClock.elapsedRealtime();
-        updateQuota();updateMap();
+        updateQuota();updateMap();updateBlindDialog();updateGroupDialog();
     }
 
     private boolean freshRead(){return lastReadElapsed>0 && SystemClock.elapsedRealtime()-lastReadElapsed<=75_000L;}
@@ -307,7 +312,7 @@ public class FloorPlanActivity extends AppBaseActivity {
         if(!visible || querying || importing || !hasMappings() || loaded==null)return;
         aqaraHandler.removeCallbacks(periodicRefresh);
         final Set<String> names=planNames(),blinds=planNames(true),sensors=planSensors();
-        querying=true;
+        querying=true;updateBlindDialog();updateGroupDialog();
         status.setText("Aqara wird aktualisiert …");
         new AsyncTask<Void,Void,AqaraClient.Snapshot>(){
             private Exception failure;
@@ -513,12 +518,11 @@ public class FloorPlanActivity extends AppBaseActivity {
         AqaraClient.BlindState state=blindState(name);
         status.setText(name+" · "+blindLabel(state));
         if(importing){status.setText("Bitte warte auf den Import …");return;}
-        boolean canStart=!querying && freshRead() && state!=AqaraClient.BlindState.UNKNOWN && state!=AqaraClient.BlindState.CONFLICT;
+        if(blindDialog!=null)blindDialog.dismiss();
         LinearLayout controls=new LinearLayout(this);controls.setOrientation(LinearLayout.HORIZONTAL);
         controls.setPadding(12,8,12,6);
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle(name+" · Rollo")
-                .setMessage("Aqara meldet: "+blindLabel(state)+". Kein Positionswert verfügbar."
-                        +(canStart?"":" Auf/Ab erst bei bestätigtem Status."))
+                .setMessage("Aqara meldet: "+blindLabel(state)+". Kein Positionswert verfügbar.")
                 .setView(controls).setNegativeButton("Schließen",null)
                 .setNeutralButton("Aktualisieren",(d,w)->queryLights()).create();
         TextView up=actionButton("↑\nRAUF"),stop=actionButton("■\nSTOPP"),down=actionButton("↓\nRUNTER");
@@ -527,12 +531,38 @@ public class FloorPlanActivity extends AppBaseActivity {
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,110,1);
             lp.setMargins(4,4,4,4);controls.addView(b,lp);
         }
-        up.setEnabled(canStart);down.setEnabled(canStart);
-        if(!canStart){up.setTextColor(Color.GRAY);down.setTextColor(Color.GRAY);}
-        up.setOnClickListener(v->{if(canStart){dialog.dismiss();writeBlind(mapping,AqaraClient.BlindCommand.UP);}});
+        up.setOnClickListener(v->chooseBlindDirection(dialog,mapping,AqaraClient.BlindCommand.UP));
         stop.setOnClickListener(v->{dialog.dismiss();requestStop(mapping);});
-        down.setOnClickListener(v->{if(canStart){dialog.dismiss();writeBlind(mapping,AqaraClient.BlindCommand.DOWN);}});
+        down.setOnClickListener(v->chooseBlindDirection(dialog,mapping,AqaraClient.BlindCommand.DOWN));
+        blindDialog=dialog;blindDialogName=name;blindUp=up;blindDown=down;
+        dialog.setOnDismissListener(d->{if(blindDialog==dialog){blindDialog=null;blindDialogName=null;blindUp=null;blindDown=null;}});
         dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->queryLights());
+        updateBlindDialog();
+        if(!blindCanStart(name)&&!querying)queryLights();
+    }
+
+    private boolean blindCanStart(String name){
+        return AqaraClient.canStartBlind(visible,querying||importing,freshRead(),blindState(name));
+    }
+
+    private void updateBlindDialog(){
+        if(blindDialog==null||!blindDialog.isShowing()||blindDialogName==null)return;
+        boolean ready=blindCanStart(blindDialogName);
+        for(TextView control:new TextView[]{blindUp,blindDown}){
+            control.setEnabled(ready);control.setTextColor(ready?Color.BLACK:Color.GRAY);
+        }
+        String info=querying?" Status wird aktualisiert …":ready?" Richtung wählen.":" Status nicht bestätigt. Aktualisieren oder Stopp wählen.";
+        blindDialog.setMessage("Aqara meldet: "+blindLabel(blindState(blindDialogName))+". Kein Positionswert verfügbar."+info);
+    }
+
+    private void chooseBlindDirection(AlertDialog dialog,AqaraConfig.Blind mapping,AqaraClient.BlindCommand command){
+        // Re-evaluate the live state, never rely on the state at dialog creation.
+        // Refresh alone cannot cause a movement: an explicit new button tap is required.
+        if(!blindCanStart(mapping.name)){
+            updateBlindDialog();if(!querying)queryLights();return;
+        }
+        dialog.dismiss();writeBlind(mapping,command);
     }
 
     private static boolean sameBlind(AqaraConfig.Blind a,AqaraConfig.Blind b){
@@ -609,18 +639,38 @@ public class FloorPlanActivity extends AppBaseActivity {
         return true;
     }
 
+    private void updateGroupDialog(){
+        if(groupDialog==null||!groupDialog.isShowing())return;
+        boolean ready=!querying&&!importing&&visible&&groupKnown();
+        groupDialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(ready);
+        groupDialog.setMessage(mappedBlinds.size()+" zugeordnete Rollos werden nacheinander sicher geprüft. "
+                +"Bitte freien Bewegungsbereich sicherstellen. Bei Fehler wird die Gruppe abgebrochen.\n\n"
+                +(querying?"Status wird aktualisiert …":ready?"Status bestätigt. Alle "+groupAction+" wählen."
+                :"Relaisstatus nicht bestätigt. Bitte aktualisieren."));
+    }
+
     private void requestGroup(final AqaraClient.BlindCommand command){
-        if(importing || querying){status.setText("Bitte warte auf den laufenden Vorgang.");return;}
+        if(importing){status.setText("Bitte warte auf den Import.");return;}
         if(mappedBlinds.isEmpty()){status.setText("Keine Rollos zugeordnet.");return;}
-        if(!groupKnown()){
-            status.setText("Rollo-Status wird aktualisiert. Danach erneut antippen.");queryLights();return;
-        }
+        if(groupDialog!=null)groupDialog.dismiss();
         String action=command==AqaraClient.BlindCommand.UP?"RAUF":"RUNTER";
-        new AlertDialog.Builder(this).setTitle("Alle Rollos "+action+"?")
-                .setMessage(mappedBlinds.size()+" zugeordnete Rollos werden nacheinander sicher geprüft. "
-                        +"Bitte freien Bewegungsbereich sicherstellen. Bei Fehler wird die Gruppe abgebrochen.")
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Alle Rollos "+action+"?")
+                .setMessage("Relaisstatus wird geprüft …")
                 .setNegativeButton("Abbrechen",null)
-                .setPositiveButton("Alle "+action,(d,w)->writeGroup(command)).show();
+                .setNeutralButton("Aktualisieren",null)
+                .setPositiveButton("Alle "+action,null).create();
+        groupDialog=dialog;groupAction=action;
+        dialog.setOnDismissListener(d->{if(groupDialog==dialog){groupDialog=null;groupAction=null;}});
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->queryLights());
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if(querying||importing||!visible||!groupKnown()){
+                updateGroupDialog();if(!querying)queryLights();return;
+            }
+            dialog.dismiss();writeGroup(command);
+        });
+        updateGroupDialog();
+        if(!groupKnown()&&!querying)queryLights();
     }
 
     private void requestAllStop(){
@@ -877,15 +927,31 @@ public class FloorPlanActivity extends AppBaseActivity {
             p.setStyle(Paint.Style.FILL);
             p.setColor(Color.BLACK);
             c.drawBitmap(plan.picture, null, rect, p);
-            radius = Math.max(10f, Math.min(20f, Math.min(w,h)*.022f));
+            radius = Math.max(12f, Math.min(24f, Math.min(w,h)*.027f));
             for (int i = 0; i < plan.data.lights.size(); i++) {
                 FloorPlanData.Light light = plan.data.lights.get(i);
                 float x = rect.left + (float)light.x * rect.width();
                 float y = rect.top + (float)light.y * rect.height();
-                if(light.isBlind())drawBlind(c,x,y,light.name,i==selected);
-                else if(light.isFan())drawFan(c,x,y,light.name,i==selected);
+                if(light.isBlind()||light.isFan()){
+                    float fullRadius=radius;radius*=.82f;
+                    if(light.isBlind())drawBlind(c,x,y,light.name,i==selected);
+                    else drawFan(c,x,y,light.name,i==selected);
+                    radius=fullRadius;
+                }
                 else if(light.isSensor())drawClimate(c,x,y,light.name);
-                else drawLamp(c,x,y,light.name,i == selected);
+                else {
+                    float fullRadius=radius;
+                    // Close marked lamps keep a small visual gap; distant lamps use full size.
+                    for(int j=0;j<plan.data.lights.size();j++)if(j!=i){
+                        FloorPlanData.Light other=plan.data.lights.get(j);
+                        if(!other.isBinary())continue;
+                        float dx=(float)(other.x-light.x)*rect.width();
+                        float dy=(float)(other.y-light.y)*rect.height();
+                        radius=Math.min(radius,Math.max(12f,(float)Math.hypot(dx,dy)/2f-2f));
+                    }
+                    drawLamp(c,x,y,light.name,i==selected);
+                    radius=fullRadius;
+                }
             }
         }
 
@@ -904,7 +970,7 @@ public class FloorPlanActivity extends AppBaseActivity {
             if(kinds.contains("temperature"))top+=climateValue(name,"temperature","°C",1);
             if(kinds.contains("humidity"))top+=(top.isEmpty()?"":" · ")+climateValue(name,"humidity","%",0);
             String second=kinds.contains("pressure")?climateValue(name,"pressure"," hPa",1):"";
-            float font=Math.max(12f,radius*.82f);
+            float font=Math.max(17f,radius*.94f);
             p.setTextSize(font);p.setTextAlign(Paint.Align.CENTER);
             p.setTypeface(android.graphics.Typeface.create("sans-serif",android.graphics.Typeface.BOLD));
             float width=Math.max(p.measureText(top),p.measureText(second))+14;
@@ -917,7 +983,7 @@ public class FloorPlanActivity extends AppBaseActivity {
             p.setStyle(Paint.Style.FILL);p.setColor(Color.BLACK);
             c.drawText(top,x,second.isEmpty()?y+font*.36f:y-2,p);
             if(!second.isEmpty()){
-                p.setTypeface(android.graphics.Typeface.DEFAULT);p.setTextSize(font*.86f);c.drawText(second,x,y+font,p);
+                p.setTypeface(android.graphics.Typeface.DEFAULT);p.setTextSize(font*.94f);c.drawText(second,x,y+font,p);
             }
             p.setTypeface(android.graphics.Typeface.DEFAULT);
         }

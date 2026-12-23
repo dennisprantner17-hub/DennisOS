@@ -195,8 +195,14 @@ final class AqaraConfig {
                     || !l.offValue.equals(n.offValue)||!l.kind.equals(n.kind))
                 throw new IOException("Existing control binding changed.");
         }
-        for(Light n:next.lights)if(light(n.name)==null&&!n.isFan())
-            throw new IOException("Unexpected new light control.");
+        for(Light n:next.lights)if(light(n.name)==null&&!n.isFan()){
+            boolean pairedFan=false;
+            for(Light fan:next.lights)if(fan.isFan()&&fan.subjectId.equals(n.subjectId)
+                    &&!fan.resourceId.equals(n.resourceId)&&!fan.writeResourceId.equals(n.writeResourceId)
+                    &&("4.1.85".equals(n.resourceId)&&"4.2.85".equals(fan.resourceId)
+                    ||"4.2.85".equals(n.resourceId)&&"4.1.85".equals(fan.resourceId)))pairedFan=true;
+            if(!pairedFan)throw new IOException("Unexpected new light control.");
+        }
         for(Blind b:blinds){
             Blind n=next.blind(b.name);
             if(n==null||!n.interlockConfirmed||!b.subjectId.equals(n.subjectId)

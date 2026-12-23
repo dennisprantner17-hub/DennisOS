@@ -7,13 +7,13 @@ public final class PlanUpdateTool {
     public static void main(String[] args){
         byte[] account=null,old=null,next=null,plain=null;
         try{
-            if(args.length!=4)throw new IllegalArgumentException();
+            if(args.length<4||args.length>5)throw new IllegalArgumentException();
             account=Files.readAllBytes(Paths.get(args[0]));
             old=Files.readAllBytes(Paths.get(args[1]));
             next=Files.readAllBytes(Paths.get(args[2]));
             AqaraConfig config=AqaraConfig.parse(account);
             if(config.appKey.chars().distinct().count()<12)throw new IllegalArgumentException();
-            plain=PlanUpdate.payload(old,next,config);
+            plain=args.length==5?PlanUpdate.payload(old,next,config,Files.readAllBytes(Paths.get(args[4]))):PlanUpdate.payload(old,next,config);
             byte[] ciphertext=PlanUpdate.encrypt(plain,config.appKey);
             PlanUpdate.Update checked=PlanUpdate.updatedPlan(PlanUpdate.decrypt(ciphertext,config.appKey),FloorPlanData.parse(old),0);
             if(checked==null || !PlanUpdate.fingerprint(FloorPlanData.parse(checked.plan)).equals(PlanUpdate.fingerprint(FloorPlanData.parse(next))))

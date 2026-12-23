@@ -87,6 +87,14 @@ public final class AqaraBlindTest {
         require(ids.equals(new HashSet<String>(Arrays.asList("4.1.85","4.2.85"))));
     }
     public static void main(String[] args)throws Exception{
+        require(!AqaraClient.canStartBlind(true,true,true,AqaraClient.BlindState.BOTH_OFF));
+        require(!AqaraClient.canStartBlind(true,false,false,AqaraClient.BlindState.BOTH_OFF));
+        require(!AqaraClient.canStartBlind(true,false,true,AqaraClient.BlindState.UNKNOWN));
+        require(!AqaraClient.canStartBlind(true,false,true,AqaraClient.BlindState.CONFLICT));
+        require(!AqaraClient.canStartBlind(false,false,true,AqaraClient.BlindState.BOTH_OFF));
+        require(AqaraClient.canStartBlind(true,false,true,AqaraClient.BlindState.BOTH_OFF));
+        require(AqaraClient.canStartBlind(true,false,true,AqaraClient.BlindState.DOWN_RELAY));
+
         AqaraConfig c=config();require(c.blinds.size()==1 && c.blinds.get(0).interlockConfirmed);
         require(AqaraConfig.parse(c.serialize()).blinds.size()==1);
         JSONObject disabled=doc();disabled.getJSONArray("blinds").getJSONObject(0).put("interlockConfirmed",false);

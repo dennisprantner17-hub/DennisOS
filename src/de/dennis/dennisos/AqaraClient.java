@@ -24,6 +24,10 @@ final class AqaraClient {
     enum BlindState { UP_RELAY, DOWN_RELAY, BOTH_OFF, CONFLICT, UNKNOWN }
     enum BlindCommand { UP, STOP, DOWN }
 
+    static boolean canStartBlind(boolean visible,boolean busy,boolean fresh,BlindState state){
+        return visible&&!busy&&fresh&&state!=null&&state!=BlindState.UNKNOWN&&state!=BlindState.CONFLICT;
+    }
+
     interface Transport { JSONObject post(AqaraConfig config,String intent,Object data,boolean includeToken) throws Exception; }
     interface Persist { void save(AqaraConfig updated) throws Exception; }
     interface Clock { long now(); }
@@ -289,6 +293,14 @@ final class AqaraClient {
                 || (command==BlindCommand.DOWN && before.state()==BlindState.DOWN_RELAY))return;
         bothOff(b);
         PairReading stopped=readPair(name);
+        // The cloud can briefly return the pre-command relay value. Retry reads only,
+        // never the write, and abort immediately on missing/conflicting readings.
+        for(int attempt=0;attempt<2 && stopped!=null&&!stopped.offAfter(before)
+                && stopped.state()!=BlindState.UNKNOWN&&stopped.state()!=BlindState.CONFLICT;attempt++){
+            sleep.waitMs(500L);
+            if(!permission.mayStart())throw new IOException("View closed.");
+            stopped=readPair(name);
+        }
         if(stopped==null || !stopped.offAfter(before))throw new IOException("Both relays off not confirmed.");
         sleep.waitMs(BLIND_DEAD_TIME_MS);
         if(!permission.mayStart())throw new IOException("View closed.");
