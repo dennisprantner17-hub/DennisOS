@@ -53,40 +53,11 @@ public class DoomActivity extends Activity {
         if(!started){
             new Thread(new Runnable(){public void run(){try{
                 File data=new File(getFilesDir(),"doom1.wad");
-                if(!validWad(data))extractOriginalShareware(data);
+                if(!SharewareArchive.validWad(data))SharewareArchive.extract(getAssets().open("doom19s.zip"),getCacheDir(),data);
                 File cfg=new File(getFilesDir(),"config");cfg.mkdirs();
                 started=true;nativeStart(data.getAbsolutePath(),cfg.getAbsolutePath());
             }catch(final Throwable e){runOnUiThread(new Runnable(){public void run(){new AlertDialog.Builder(DoomActivity.this).setTitle("Start nicht möglich").setMessage(String.valueOf(e.getMessage())).setPositiveButton("Schließen",(d,w)->finish()).show();}});}}},"doom-engine").start();
         }
-    }
-    static final String WAD_SHA="1d7d43be501e67d927e415e0b8f3e29c3bf33075e859721816f652a526cac771";
-    static boolean validWad(File file) throws Exception {
-        if(!file.isFile()||file.length()!=4196020)return false;
-        MessageDigest sha=MessageDigest.getInstance("SHA-256");
-        try(InputStream in=new FileInputStream(file)){byte[] b=new byte[32768];int n;while((n=in.read(b))!=-1)sha.update(b,0,n);}
-        StringBuilder h=new StringBuilder();for(byte v:sha.digest())h.append(String.format(java.util.Locale.US,"%02x",v&255));return WAD_SHA.equals(h.toString());
-    }
-    void copyStream(InputStream in,OutputStream out)throws IOException{byte[] b=new byte[32768];int n;while((n=in.read(b))!=-1)out.write(b,0,n);}
-    void extractOriginalShareware(File data)throws Exception {
-        // Original unmodified id Software DOOM v1.9 shareware distribution.
-        // Join the two parts of the DOS SFX ZIP; never execute any DOS executable.
-        File archive=new File(getCacheDir(),"doom19s.zip"), joined=new File(getCacheDir(),"dooms19.zip"), tmp=new File(getFilesDir(),"doom1.tmp");
-        try {
-            try(InputStream in=getAssets().open("doom19s.zip");OutputStream out=new FileOutputStream(archive)){copyStream(in,out);}
-            try(ZipFile zip=new ZipFile(archive);OutputStream out=new FileOutputStream(joined)){
-                for(String part:new String[]{"DOOMS_19.1","DOOMS_19.2"}){
-                    ZipEntry e=zip.getEntry(part);if(e==null)throw new IOException("Originalarchiv unvollständig");
-                    try(InputStream in=zip.getInputStream(e)){copyStream(in,out);}
-                }
-            }
-            try(ZipFile zip=new ZipFile(joined);OutputStream out=new FileOutputStream(tmp)){
-                ZipEntry e=zip.getEntry("DOOM1.WAD");if(e==null||e.getSize()!=4196020)throw new IOException("Spieldatei fehlt");
-                try(InputStream in=zip.getInputStream(e)){copyStream(in,out);}
-            }
-            if(!validWad(tmp))throw new IOException("Prüfsumme der Spieldatei stimmt nicht");
-            if(data.exists()&&!data.delete())throw new IOException("Spieldatei konnte nicht ersetzt werden");
-            if(!tmp.renameTo(data))throw new IOException("Spieldatei konnte nicht gespeichert werden");
-        }finally{archive.delete();joined.delete();tmp.delete();}
     }
     int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     LinearLayout row(){LinearLayout r=new LinearLayout(this);r.setOrientation(LinearLayout.HORIZONTAL);r.setGravity(Gravity.CENTER_VERTICAL);r.setMotionEventSplittingEnabled(true);return r;}

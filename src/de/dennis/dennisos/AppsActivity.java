@@ -13,7 +13,7 @@ public class AppsActivity extends AppBaseActivity {
     @Override protected String appTitle() { return "DennisOS Apps"; }
 
     @Override protected void buildApp() {
-        content.addView(label("Wähle eine App", 20, Color.DKGRAY));
+        content.addView(label("APPS  /  Wähle eine App", 20, Color.DKGRAY));
 
         GridLayout grid = new GridLayout(this);
         grid.setColumnCount(2);
@@ -31,9 +31,7 @@ public class AppsActivity extends AppBaseActivity {
 
     private void addApp(GridLayout grid, String title,
                         final Class<?> activity, int row, int column) {
-        TextView tile = label(title, 25, Color.BLACK);
-        tile.setGravity(Gravity.CENTER);
-        tile.setBackground(border(Color.WHITE, Color.BLACK, 3));
+        AppTile tile = new AppTile(this, row * 2 + column);
         tile.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View view) {
                 startActivity(new Intent(AppsActivity.this, activity));
