@@ -13,7 +13,7 @@ import javax.crypto.spec.SecretKeySpec;
 /** One-time pairing envelope: authenticate before decryption; no credentials on LAN in plaintext. */
 final class AqaraPairing {
     private static final byte[] MAGIC = "DAQ1".getBytes(StandardCharsets.US_ASCII);
-    static final int MAX_BYTES = 64 * 1024;
+    static final int MAX_BYTES = 512 * 1024;
     private static final SecureRandom RANDOM = new SecureRandom();
 
     static byte[] random(int size) { byte[] b=new byte[size]; RANDOM.nextBytes(b); return b; }

@@ -20,6 +20,8 @@ public final class AqaraPairingTool {
         byte[] plain=Files.readAllBytes(Paths.get(args[0])), key=AqaraPairing.random(16);
         try{
             AqaraConfig.parse(plain);
+            if(new org.json.JSONObject(new String(plain,java.nio.charset.StandardCharsets.UTF_8)).has("plan"))
+                AqaraBundle.parse(plain,null);
             byte[] envelope=AqaraPairing.encrypt(plain,key);
             Files.write(Paths.get(args[1]),envelope);
             String hex=AqaraPairing.hex(key);

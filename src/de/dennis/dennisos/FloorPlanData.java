@@ -18,13 +18,15 @@ final class FloorPlanData {
     final List<Light> lights;
 
     static final class Light {
-        final String name;
+        final String name, kind;
         final double x, y;
-        Light(String name, double x, double y) {
+        Light(String name, double x, double y, String kind) {
             this.name = name;
+            this.kind = kind;
             this.x = x;
             this.y = y;
         }
+        boolean isBlind(){return "blind".equals(kind);}
     }
 
     private FloorPlanData(String title, String image, List<Light> lights) {
@@ -54,6 +56,7 @@ final class FloorPlanData {
         JSONArray list = doc.getJSONArray("lights");
         if (list.length() < 1 || list.length() > 80) throw new IOException("Ungültige Anzahl Lampen.");
         ArrayList<Light> lights = new ArrayList<Light>();
+        java.util.Map<String,String> kinds=new java.util.HashMap<String,String>();
         for (int i = 0; i < list.length(); i++) {
             JSONObject item = list.getJSONObject(i);
             String name = checkedName(item.getString("name"));
@@ -61,7 +64,11 @@ final class FloorPlanData {
             if (Double.isNaN(x) || Double.isInfinite(x) || x < 0 || x > 1
                     || Double.isNaN(y) || Double.isInfinite(y) || y < 0 || y > 1)
                 throw new IOException("Ungültige Lampenposition.");
-            lights.add(new Light(name, x, y));
+            String kind=item.optString("kind","light");
+            if(!"light".equals(kind)&&!"blind".equals(kind))throw new IOException("Unbekannte Symbolart.");
+            String previous=kinds.put(name,kind);
+            if(previous!=null && !previous.equals(kind))throw new IOException("Doppelte Symbolart.");
+            lights.add(new Light(name, x, y, kind));
         }
         return new FloorPlanData(title, image, lights);
     }

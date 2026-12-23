@@ -4,6 +4,8 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -17,11 +19,16 @@ final class AqaraClient {
     static final String QUERY="query.resource.value";
     static final String WRITE="write.resource.device";
     static final String REFRESH="config.auth.refreshToken";
+    static final long BLIND_DEAD_TIME_MS=1200L;
     enum State { ON, OFF, UNKNOWN }
+    enum BlindState { UP_RELAY, DOWN_RELAY, BOTH_OFF, CONFLICT, UNKNOWN }
+    enum BlindCommand { UP, STOP, DOWN }
 
     interface Transport { JSONObject post(AqaraConfig config,String intent,Object data,boolean includeToken) throws Exception; }
     interface Persist { void save(AqaraConfig updated) throws Exception; }
     interface Clock { long now(); }
+    interface Sleep { void waitMs(long ms)throws InterruptedException; }
+    interface StartPermission { boolean mayStart(); }
 
     static final class ApiError extends IOException {
         final int code;
@@ -30,12 +37,55 @@ final class AqaraClient {
         boolean needsPairing(){return code==2004 || code==2006 || code==2007 || code==2010;}
     }
 
+    private static final class Reading {
+        final String value;
+        final long stamp;
+        Reading(String v,long t){value=v;stamp=t;}
+        boolean validBinary(){return ("0".equals(value)||"1".equals(value)) && stamp>0;}
+    }
+
+    private static final class PairReading {
+        final Reading up,down;
+        PairReading(Reading up,Reading down){this.up=up;this.down=down;}
+        BlindState state(){
+            if(up==null || down==null || !up.validBinary() || !down.validBinary())return BlindState.UNKNOWN;
+            boolean u="1".equals(up.value),d="1".equals(down.value);
+            if(u&&d)return BlindState.CONFLICT;
+            return u?BlindState.UP_RELAY:d?BlindState.DOWN_RELAY:BlindState.BOTH_OFF;
+        }
+        boolean offAfter(PairReading previous){
+            if(state()!=BlindState.BOTH_OFF || previous==null || previous.state()==BlindState.UNKNOWN
+                    || previous.state()==BlindState.CONFLICT)return false;
+            // Aqara reports last state-change timestamps. Old timestamps are normal for an
+            // unchanged relay; a transition from on to off must have a newer state report.
+            return newerOrUnchanged(up,previous.up)&&newerOrUnchanged(down,previous.down);
+        }
+        private static boolean newerOrUnchanged(Reading current,Reading previous){
+            return current.stamp>=previous.stamp
+                    && (current.value.equals(previous.value) || current.stamp>previous.stamp);
+        }
+    }
+
+    static final class Snapshot {
+        final Map<String,State> lights;
+        final Map<String,BlindState> blinds;
+        private final Map<String,PairReading> relayPairs;
+        Snapshot(Map<String,State> l,Map<String,BlindState> b,Map<String,PairReading> p){
+            lights=Collections.unmodifiableMap(l);blinds=Collections.unmodifiableMap(b);
+            relayPairs=Collections.unmodifiableMap(p);
+        }
+    }
+
     private AqaraConfig config;
     private final Transport transport;
     private final Persist persist;
     private final Clock clock;
+    private final Sleep sleep;
     AqaraClient(AqaraConfig config,Transport transport,Persist persist,Clock clock){
-        this.config=config;this.transport=transport;this.persist=persist;this.clock=clock;
+        this(config,transport,persist,clock,Thread::sleep);
+    }
+    AqaraClient(AqaraConfig config,Transport transport,Persist persist,Clock clock,Sleep sleep){
+        this.config=config;this.transport=transport;this.persist=persist;this.clock=clock;this.sleep=sleep;
     }
 
     /** The vendor's mandated signature algorithm for the verified HTTPS endpoint. */
@@ -68,17 +118,37 @@ final class AqaraClient {
         if(config.expiresAt-clock.now()<5*60*1000L)refresh();
     }
 
+    private static String key(String subject,String resource){return subject+"|"+resource;}
+
+    private void addQueryResource(Map<String,JSONArray> groups,Set<String> requested,String subject,String resource){
+        if(!requested.add(key(subject,resource)))return;
+        JSONArray ids=groups.get(subject);
+        if(ids==null){ids=new JSONArray();groups.put(subject,ids);}
+        ids.put(resource);
+    }
+
     Map<String,State> query(Set<String> names)throws Exception{
+        return queryAll(names,Collections.<String>emptySet()).lights;
+    }
+
+    Snapshot queryAll(Set<String> lightNames,Set<String> blindNames)throws Exception{
         List<AqaraConfig.Light> selected=new ArrayList<AqaraConfig.Light>();
+        List<AqaraConfig.Blind> selectedBlinds=new ArrayList<AqaraConfig.Blind>();
         Map<String,State> states=new LinkedHashMap<String,State>();
+        Map<String,BlindState> blindStates=new LinkedHashMap<String,BlindState>();
+        Map<String,PairReading> pairs=new LinkedHashMap<String,PairReading>();
         Map<String,JSONArray> groups=new LinkedHashMap<String,JSONArray>();
-        for(AqaraConfig.Light l:config.lights)if(names.contains(l.name)){
+        Set<String> requested=new HashSet<String>();
+        for(AqaraConfig.Light l:config.lights)if(lightNames.contains(l.name)){
             selected.add(l);states.put(l.name,State.UNKNOWN);
-            JSONArray ids=groups.get(l.subjectId);
-            if(ids==null){ids=new JSONArray();groups.put(l.subjectId,ids);}
-            ids.put(l.resourceId);
+            addQueryResource(groups,requested,l.subjectId,l.resourceId);
         }
-        if(selected.isEmpty())return states;
+        for(AqaraConfig.Blind b:config.blinds)if(blindNames.contains(b.name)&&b.interlockConfirmed){
+            selectedBlinds.add(b);blindStates.put(b.name,BlindState.UNKNOWN);
+            addQueryResource(groups,requested,b.subjectId,b.upResourceId);
+            addQueryResource(groups,requested,b.subjectId,b.downResourceId);
+        }
+        if(groups.isEmpty())return new Snapshot(states,blindStates,pairs);
         JSONArray resources=new JSONArray();
         for(Map.Entry<String,JSONArray> item:groups.entrySet())
             resources.put(new JSONObject().put("subjectId",item.getKey()).put("resourceIds",item.getValue()));
@@ -88,29 +158,89 @@ final class AqaraClient {
         try{response=checked(QUERY,data,true);}
         catch(ApiError error){if(!error.tokenExpired())throw error; refresh();response=checked(QUERY,data,true);}
         JSONArray rows=response.getJSONArray("result");
-        Set<String> seen=new java.util.HashSet<String>();
+        Set<String> seen=new HashSet<String>();
+        Map<String,Reading> values=new LinkedHashMap<String,Reading>();
         for(int i=0;i<rows.length();i++){
             JSONObject item=rows.optJSONObject(i);
             if(item==null)continue;
-            String subject=item.optString("subjectId",""),resource=item.optString("resourceId",""),
-                    val=item.optString("value","");
-            for(AqaraConfig.Light l:selected)if(l.subjectId.equals(subject)&&l.resourceId.equals(resource)){
-                State state=l.onValue.equals(val)?State.ON:l.offValue.equals(val)?State.OFF:State.UNKNOWN;
-                if(!seen.add(l.name))state=State.UNKNOWN;
-                states.put(l.name,state);
-            }
+            String k=key(item.optString("subjectId",""),item.optString("resourceId",""));
+            if(!requested.contains(k))continue;
+            if(!seen.add(k)){values.remove(k);continue;}
+            long stamp=item.optLong("timeStamp",-1L);
+            // Reject implausibly future timestamps; old stamps may be valid unchanged states.
+            if(stamp>clock.now()+60_000L)stamp=-1L;
+            values.put(k,new Reading(item.optString("value",""),stamp));
         }
-        return states;
+        for(AqaraConfig.Light l:selected){
+            Reading r=values.get(key(l.subjectId,l.resourceId));
+            if(r!=null)states.put(l.name,l.onValue.equals(r.value)?State.ON:l.offValue.equals(r.value)?State.OFF:State.UNKNOWN);
+        }
+        for(AqaraConfig.Blind b:selectedBlinds){
+            PairReading pair=new PairReading(values.get(key(b.subjectId,b.upResourceId)),
+                    values.get(key(b.subjectId,b.downResourceId)));
+            pairs.put(b.name,pair);blindStates.put(b.name,pair.state());
+        }
+        return new Snapshot(states,blindStates,pairs);
+    }
+
+    private JSONObject value(String id,String data)throws Exception {
+        return new JSONObject().put("resourceId",id).put("value",data);
+    }
+
+    private void writeResources(String subject,JSONArray resources)throws Exception{
+        writeResources(subject,resources,()->true);
+    }
+
+    private void writeResources(String subject,JSONArray resources,StartPermission guard)throws Exception{
+        ensureToken();
+        if(!guard.mayStart())throw new IOException("Movement cancelled.");
+        JSONArray data=new JSONArray().put(new JSONObject().put("subjectId",subject).put("resources",resources));
+        // Never replay a command automatically. On token rejection refresh only.
+        try{checked(WRITE,data,true);}catch(ApiError e){if(e.tokenExpired())refresh();throw e;}
     }
 
     void write(String name,boolean turnOn,Set<String> visibleNames)throws Exception{
         AqaraConfig.Light l=config.light(name);
         if(l==null || !visibleNames.contains(name))throw new IOException("Lamp not mapped.");
-        ensureToken();
-        JSONArray resources=new JSONArray().put(new JSONObject().put("resourceId",l.writeResourceId)
-                .put("value",turnOn?l.onValue:l.offValue));
-        JSONArray data=new JSONArray().put(new JSONObject().put("subjectId",l.subjectId).put("resources",resources));
-        // Never replay a switch command automatically. On token rejection refresh only; caller may reissue intentionally.
-        try{checked(WRITE,data,true);}catch(ApiError e){if(e.tokenExpired())refresh();throw e;}
+        writeResources(l.subjectId,new JSONArray().put(value(l.writeResourceId,turnOn?l.onValue:l.offValue)));
+    }
+
+    private PairReading readPair(String name)throws Exception{
+        return queryAll(Collections.<String>emptySet(),Collections.singleton(name)).relayPairs.get(name);
+    }
+
+    private void bothOff(AqaraConfig.Blind b)throws Exception{
+        writeResources(b.subjectId,new JSONArray().put(value(b.upWriteResourceId,"0")).put(value(b.downWriteResourceId,"0")));
+    }
+
+    /**
+     * A confirmed hardware interlock is mandatory. Direction is never a toggle.
+     * Always read both, stop both, confirm an off transition, wait, re-read both,
+     * and only then energize exactly one direction. Explicit STOP may be used on unknown status.
+     */
+    void moveBlind(String name,BlindCommand command,Set<String> visibleNames,StartPermission permission)throws Exception{
+        AqaraConfig.Blind b=config.blind(name);
+        if(command==null || b==null || !b.interlockConfirmed || !visibleNames.contains(name))
+            throw new IOException("Blind not mapped.");
+        if(command==BlindCommand.STOP){bothOff(b);return;}
+        if(!permission.mayStart())throw new IOException("View closed.");
+        PairReading before=readPair(name);
+        if(before==null || before.state()==BlindState.UNKNOWN || before.state()==BlindState.CONFLICT)
+            throw new IOException("Relay status unconfirmed.");
+        if(!permission.mayStart())throw new IOException("View closed.");
+        if((command==BlindCommand.UP && before.state()==BlindState.UP_RELAY)
+                || (command==BlindCommand.DOWN && before.state()==BlindState.DOWN_RELAY))return;
+        bothOff(b);
+        PairReading stopped=readPair(name);
+        if(stopped==null || !stopped.offAfter(before))throw new IOException("Both relays off not confirmed.");
+        sleep.waitMs(BLIND_DEAD_TIME_MS);
+        if(!permission.mayStart())throw new IOException("View closed.");
+        PairReading rechecked=readPair(name);
+        if(rechecked==null || !rechecked.offAfter(stopped))
+            throw new IOException("Both relays off not confirmed after interlock delay.");
+        if(!permission.mayStart())throw new IOException("View closed.");
+        String id=command==BlindCommand.UP?b.upWriteResourceId:b.downWriteResourceId;
+        // Final command has exactly one field, always 1; inactive relay was explicitly stopped and rechecked.
+        writeResources(b.subjectId,new JSONArray().put(value(id,"1")),permission);
     }
 }

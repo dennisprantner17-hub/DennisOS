@@ -1,5 +1,6 @@
 package de.dennis.dennisos;
 
+import android.content.Context;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.IOException;
@@ -12,11 +13,15 @@ import org.json.JSONObject;
 /** Fixed official EU API. Uses system trust store and hostname validation, TLS 1.2 on KitKat. */
 final class AqaraHttps implements AqaraClient.Transport {
     private static final String ENDPOINT="https://open-ger.aqara.com/v3.0/open/api";
+    private final AqaraQuotaStore quota;
+    AqaraHttps(Context context){quota=new AqaraQuotaStore(context);}
     @Override public JSONObject post(AqaraConfig config,String intent,Object data,boolean token)throws Exception{
         if(!AqaraClient.QUERY.equals(intent) && !AqaraClient.WRITE.equals(intent) && !AqaraClient.REFRESH.equals(intent))
             throw new IOException("Intent not permitted.");
         if(token==AqaraClient.REFRESH.equals(intent))throw new IOException("Invalid token policy.");
         byte[] body=new JSONObject().put("intent",intent).put("data",data).toString().getBytes(StandardCharsets.UTF_8);
+        // Count attempted calls, even if TLS, transport, or server handling fails.
+        quota.recordAttempt();
         HttpsURLConnection conn=(HttpsURLConnection)new URL(ENDPOINT).openConnection();
         try{
             SSLContext tls=SSLContext.getInstance("TLSv1.2");
