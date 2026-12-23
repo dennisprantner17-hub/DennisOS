@@ -1,7 +1,7 @@
 {
-  "versionCode": 89,
-  "versionName": "5.4.0",
-  "apkUrl": "https://raw.githubusercontent.com/dennisprantner17-hub/DennisOS/d727441f796a5f696968824d13fc49c66c71914b/DennisOS-update.apk",
-  "sha256": "2756d4bf9d463d4e77dd5ef8f92efc53585e3a43ad59698853e49eea9797c6b3",
-  "notes": "Wohnungsplan: ausdrücklich zugeordnete, verriegelte Rollos mit Auf/Stopp/Ab und bestätigter Relaisprüfung. Kombinierter verschlüsselter Import von Plan und Aqara-Zugang. Geschätzter lokaler Monats-API-Restzähler. Keine privaten Daten im Update."
+  "versionCode": 90,
+  "versionName": "5.5.0",
+  "apkUrl": "https://raw.githubusercontent.com/dennisprantner17-hub/DennisOS/3dae982735e4b95075b57f046f188b9852f83fbb/DennisOS-update.apk",
+  "sha256": "874c95d456be9c15dd24d486042b385a31d2827141b4fd9dc15c2d59d4c05501",
+  "notes": "Smart-Home-Dashboard mit geradem Plan, direkter Licht-/Lüfterbedienung, Rollo-Gruppen, Klima-Anzeige und wählbarer Normalansicht. Authentifizierte private Planaktualisierung ohne erneute Kopplung; keine privaten Klartextdaten im Update."
 }
