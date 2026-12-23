@@ -1,7 +1,7 @@
 {
-  "versionCode": 92,
-  "versionName": "5.5.2",
-  "apkUrl": "https://raw.githubusercontent.com/dennisprantner17-hub/DennisOS/ccf7ad6b7d0769b4a6f5cf0bd8163d8bf7f2de50/DennisOS-update.apk",
-  "sha256": "8092247985521dccaf99d59d500679574a44ea1fb52bcccac5806b297482dfa8",
-  "notes": "Vier Automationskacheln direkt per Antippen: Alle Rollos rauf/runter, alles aus (Licht und Lüfter), alles ein (Innenlicht). Frische Statusprüfung und Rollo-Verriegelung bleiben aktiv."
+  "versionCode": 93,
+  "versionName": "5.5.3",
+  "apkUrl": "https://raw.githubusercontent.com/dennisprantner17-hub/DennisOS/7ad340f035f27ddd3d63c56296893cde2dcce2a6/DennisOS-update.apk",
+  "sha256": "071e392c742c989dd5a0ab79b42c86afdd3c2424d6ff8c8e730739506158f4a6",
+  "notes": "Küche: Aqara W500 mit gemeldeter Ist-/Solltemperatur und Sollwert in 0,5°C-Schritten. Nuki: gemeldeter Verriegelungsstatus samt Zeitstempel (nur lesend). Keine neuen privaten Daten im Update."
 }
