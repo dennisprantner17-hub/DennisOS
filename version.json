@@ -1,7 +1,7 @@
 {
-  "versionCode": 93,
-  "versionName": "5.5.3",
-  "apkUrl": "https://raw.githubusercontent.com/dennisprantner17-hub/DennisOS/7ad340f035f27ddd3d63c56296893cde2dcce2a6/DennisOS-update.apk",
-  "sha256": "071e392c742c989dd5a0ab79b42c86afdd3c2424d6ff8c8e730739506158f4a6",
-  "notes": "Küche: Aqara W500 mit gemeldeter Ist-/Solltemperatur und Sollwert in 0,5°C-Schritten. Nuki: gemeldeter Verriegelungsstatus samt Zeitstempel (nur lesend). Keine neuen privaten Daten im Update."
+  "versionCode": 94,
+  "versionName": "5.5.4",
+  "apkUrl": "https://raw.githubusercontent.com/dennisprantner17-hub/DennisOS/8a83d6760706e149f4c46efb3d465ff7ae21021b/DennisOS-update.apk",
+  "sha256": "d508a3f834606006f7082241ffb08abc933a7561d4a92ad2229239883bafb237",
+  "notes": "Ist-/Solltemperatur direkt im Küchen-Grundriss; antippen zum Einstellen. Dashboard mit Einstellungen und Tolino-Frontlicht-Schalter. Keine neuen privaten Daten im Update."
 }
