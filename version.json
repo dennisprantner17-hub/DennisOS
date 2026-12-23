@@ -1,7 +1,7 @@
 {
-  "versionCode": 82,
-  "versionName": "4.0.3",
-  "apkUrl": "https://raw.githubusercontent.com/dennisprantner17-hub/DennisOS/be51fec13739db5e89b81299e4a43d153bab3cff/DennisOS-update.apk",
-  "sha256": "22e6f05b473f2c1e2ef9495be1ec21b088eff8eff7cffb012960c2beb10f82d7",
-  "notes": "DOOM im DennisOS-Apps-Menü: original Shareware 1.9 mit 9 Levels, Touch-Steuerung und E-Ink-Bildrate. Beim ersten Start ist eine einmalige Spielinstallation erforderlich. Schichtwerk bleibt erhalten. Updateprüfung ohne veralteten Zwischenspeicher."
+  "versionCode": 83,
+  "versionName": "4.0.4",
+  "apkUrl": "https://raw.githubusercontent.com/dennisprantner17-hub/DennisOS/281cce4ebfd4a2e5447100d693a93ba0dc496473/DennisOS-update.apk",
+  "sha256": "b47f8faee4f85c0b6dee97fc1f5bce0f266f452d29ca14ae4511fd4a48604ce3",
+  "notes": "DOOM-Startfehler auf Android 4.4 behoben. DOOM 1.1 über Apps aktualisieren. Alle sechs Apps mit individuellen schwarz-weißen E-Ink-Kacheln: Formel 1, News, Horoskop, Lotto, Schichtwerk und DOOM."
 }
