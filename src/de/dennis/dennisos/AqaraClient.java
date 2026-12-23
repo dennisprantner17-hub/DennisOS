@@ -19,6 +19,11 @@ final class AqaraClient {
     static final String QUERY="query.resource.value";
     static final String WRITE="write.resource.device";
     static final String REFRESH="config.auth.refreshToken";
+    static final String DEVICE_INFO="query.device.info", MODEL_INFO="spec.query.qlinkmodel.config";
+    static final String TRAIT_READ="spec.query.trait", TRAIT_WRITE="spec.write.trait";
+    private static final String HEATER_MODEL="lumi.airrtc.aeu001",LOCK_MODEL="aqara.matter.4957_177";
+    private static final String HEATER="HeaterCooler",LOCK="DoorLock",CURRENT="CurrentTemperature",
+            TARGET="HeatingTemperature",LOCK_STATE="LockState";
     static final long BLIND_DEAD_TIME_MS=1200L;
     enum State { ON, OFF, UNKNOWN }
     enum BlindState { UP_RELAY, DOWN_RELAY, BOTH_OFF, CONFLICT, UNKNOWN }
@@ -267,6 +272,153 @@ final class AqaraClient {
             }catch(Exception e){failure=e;break;}
         }
         return new GroupOutcome(selected.size(),completed,cancelled,failure);
+    }
+
+    static final class SpecialDevices{
+        private final String heaterId,lockId;
+        final boolean adjustable;
+        private SpecialDevices(String h,String l,boolean a){heaterId=h;lockId=l;adjustable=a;}
+        boolean hasHeater(){return heaterId!=null;}
+        boolean hasLock(){return lockId!=null;}
+    }
+    static final class SpecialReading{
+        final Double current,target;final Integer lock;final long lockTime;
+        SpecialReading(Double c,Double t,Integer l,long time){current=c;target=t;lock=l;lockTime=time;}
+    }
+
+    private JSONObject readSpecialApi(String intent,JSONObject data)throws Exception{
+        ensureToken();
+        try{return checked(intent,data,true);}
+        catch(ApiError error){if(!error.tokenExpired())throw error;refresh();return checked(intent,data,true);}
+    }
+
+    private static boolean deviceId(String id){return id!=null&&id.length()<=128&&id.matches("[A-Za-z0-9_.:-]+");}
+    SpecialDevices discoverSpecial()throws Exception{
+        Set<String> heaters=new HashSet<String>(),locks=new HashSet<String>();
+        for(int page=1;page<=5;page++){
+            JSONObject result=readSpecialApi(DEVICE_INFO,new JSONObject().put("pageNum",page).put("pageSize",50)).getJSONObject("result");
+            JSONArray rows=result.getJSONArray("data");
+            long total=result.getLong("totalCount");
+            if(total<0||total>250||rows.length()>50)throw new IOException("Device discovery too large.");
+            for(int i=0;i<rows.length();i++){
+                JSONObject row=rows.getJSONObject(i);
+                String model=row.optString("model",""),id=row.optString("did","");
+                if(!deviceId(id))continue;
+                if(HEATER_MODEL.equals(model))heaters.add(id);
+                else if(LOCK_MODEL.equals(model))locks.add(id);
+            }
+            if(page*50>=total)break;
+            if(rows.length()==0)throw new IOException("Incomplete device discovery.");
+        }
+        String heater=heaters.size()==1?heaters.iterator().next():null;
+        String lock=locks.size()==1?locks.iterator().next():null;
+        boolean adjustable=false;
+        if(heater!=null){
+            try{
+                JSONObject model=readSpecialApi(MODEL_INFO,new JSONObject().put("models",new JSONArray().put(HEATER_MODEL)))
+                    .getJSONObject("result").getJSONObject("data").getJSONObject(HEATER_MODEL);
+                JSONArray endpoints=model.getJSONArray("endpoints");
+                for(int i=0;i<endpoints.length();i++){
+                    JSONObject endpoint=endpoints.getJSONObject(i);
+                    if(endpoint.getInt("endpointId")!=2)continue;
+                    JSONArray functions=endpoint.getJSONArray("functions");
+                    for(int j=0;j<functions.length();j++){
+                        JSONObject function=functions.getJSONObject(j);
+                        if(!HEATER.equals(function.optString("functionCode")))continue;
+                        JSONArray traits=function.getJSONArray("traits");
+                        for(int k=0;k<traits.length();k++){
+                            JSONObject trait=traits.getJSONObject(k);
+                            if(!TARGET.equals(trait.optString("traitCode")))continue;
+                            JSONObject p=trait.getJSONObject("parameter");
+                            adjustable=p.optBoolean("readable")&&p.optBoolean("writable")
+                                && "Float".equals(p.optString("type"))&&p.getDouble("min")==5.0
+                                &&p.getDouble("max")==35.0&&p.getDouble("step")==0.5;
+                        }
+                    }
+                }
+            }catch(Exception ignored){/* read-only remains available */}
+        }
+        return new SpecialDevices(heater,lock,adjustable);
+    }
+
+    private static JSONObject trait(String id,String function,String code)throws Exception{
+        return new JSONObject().put("deviceId",id).put("endpointId",2).put("functionCode",function).put("traitCode",code);
+    }
+    private static boolean matchesTrait(JSONObject row,String id,String function,String code){
+        return id!=null&&id.equals(row.optString("deviceId"))&&row.optInt("endpointId",-1)==2
+            &&function.equals(row.optString("functionCode"))&&code.equals(row.optString("traitCode"));
+    }
+    static boolean validTarget(double value){
+        return !Double.isNaN(value)&&!Double.isInfinite(value)&&value>=5&&value<=35&&Math.abs(value*2-Math.rint(value*2))<.00001;
+    }
+    private static Double temp(JSONObject row,boolean target){
+        double value=row.optDouble("value",Double.NaN);
+        return (target?validTarget(value):!Double.isNaN(value)&&value>=-20&&value<=60)?value:null;
+    }
+    SpecialReading readSpecial(SpecialDevices devices)throws Exception{
+        JSONArray traits=new JSONArray();
+        if(devices.heaterId!=null)traits.put(trait(devices.heaterId,HEATER,CURRENT)).put(trait(devices.heaterId,HEATER,TARGET));
+        if(devices.lockId!=null)traits.put(trait(devices.lockId,LOCK,LOCK_STATE));
+        if(traits.length()==0)return new SpecialReading(null,null,null,0);
+        JSONArray rows=readSpecialApi(TRAIT_READ,new JSONObject().put("traits",traits)).getJSONObject("result").getJSONArray("data");
+        Double current=null,target=null;Integer lock=null;long lockTime=0;
+        int currents=0,targets=0,locks=0;
+        for(int i=0;i<rows.length();i++){
+            JSONObject row=rows.getJSONObject(i);
+            if(matchesTrait(row,devices.heaterId,HEATER,CURRENT)){currents++;current=temp(row,false);}
+            else if(matchesTrait(row,devices.heaterId,HEATER,TARGET)){targets++;target=temp(row,true);}
+            else if(matchesTrait(row,devices.lockId,LOCK,LOCK_STATE)){
+                locks++;int v=row.optInt("value",-1);long t=row.optLong("time",0);
+                if(v>=0&&v<=3){lock=v;lockTime=t>0&&t<=clock.now()+60_000?t:0;}
+            }
+        }
+        return new SpecialReading(currents==1?current:null,targets==1?target:null,locks==1?lock:null,locks==1?lockTime:0);
+    }
+
+    /** The sole trait write in the app: one half-degree change of the uniquely discovered W500 setpoint. */
+    SpecialReading adjustHeater(SpecialDevices devices,double expected,int direction,StartPermission guard)throws Exception{
+        if(!devices.adjustable||devices.heaterId==null||!validTarget(expected)||(direction!=1&&direction!=-1)||!guard.mayStart())
+            throw new IOException("Heater adjustment not permitted.");
+        SpecialReading before=readSpecial(devices);
+        if(before.target==null||before.current==null||Math.abs(before.target-expected)>.00001)
+            throw new IOException("Setpoint changed or unknown.");
+        double target=before.target+0.5*direction;
+        if(!validTarget(target)||!guard.mayStart())throw new IOException("Setpoint outside supported range.");
+        ensureToken();
+        if(!guard.mayStart())throw new IOException("View closed.");
+        JSONObject request=new JSONObject().put("traits",new JSONArray().put(trait(devices.heaterId,HEATER,TARGET).put("value",target)));
+        JSONObject response=checked(TRAIT_WRITE,request,true);
+        JSONArray rows=response.getJSONObject("result").getJSONArray("data");
+        if(rows.length()!=1||!matchesTrait(rows.getJSONObject(0),devices.heaterId,HEATER,TARGET)||rows.getJSONObject(0).optInt("code",-1)!=0)
+            throw new IOException("Heater write rejected.");
+        sleep.waitMs(800L);
+        SpecialReading after=readSpecial(devices);
+        for(int i=0;i<2&&after.target!=null&&Math.abs(after.target-target)>.00001&&guard.mayStart();i++){
+            sleep.waitMs(500L);after=readSpecial(devices);
+        }
+        return after;
+    }
+
+    /** Transport-level fail closed protection: no arbitrary trait control and never any lock writes. */
+    static boolean specialIntentAllowed(String intent,Object data){
+        try{
+            if(!(data instanceof JSONObject))return false;
+            JSONObject obj=(JSONObject)data;
+            if(DEVICE_INFO.equals(intent))return obj.length()==2&&obj.getInt("pageNum")>=1&&obj.getInt("pageNum")<=5&&obj.getInt("pageSize")==50;
+            if(MODEL_INFO.equals(intent))return obj.length()==1&&obj.getJSONArray("models").length()==1&&HEATER_MODEL.equals(obj.getJSONArray("models").getString(0));
+            if(!TRAIT_READ.equals(intent)&&!TRAIT_WRITE.equals(intent))return false;
+            JSONArray traits=obj.getJSONArray("traits");
+            if(obj.length()!=1||traits.length()<1||traits.length()>(TRAIT_WRITE.equals(intent)?1:3))return false;
+            for(int i=0;i<traits.length();i++){
+                JSONObject item=traits.getJSONObject(i);
+                String function=item.getString("functionCode"),trait=item.getString("traitCode");
+                if(!deviceId(item.getString("deviceId"))||item.getInt("endpointId")!=2)return false;
+                if(TRAIT_WRITE.equals(intent)){
+                    if(item.length()!=5||!HEATER.equals(function)||!TARGET.equals(trait)||!validTarget(item.getDouble("value")))return false;
+                }else if(item.length()!=4||!(HEATER.equals(function)&&(CURRENT.equals(trait)||TARGET.equals(trait))||LOCK.equals(function)&&LOCK_STATE.equals(trait)))return false;
+            }
+            return true;
+        }catch(Exception e){return false;}
     }
 
     private PairReading readPair(String name)throws Exception{

@@ -16,7 +16,7 @@ final class AqaraHttps implements AqaraClient.Transport {
     private final AqaraQuotaStore quota;
     AqaraHttps(Context context){quota=new AqaraQuotaStore(context);}
     @Override public JSONObject post(AqaraConfig config,String intent,Object data,boolean token)throws Exception{
-        if(!AqaraClient.QUERY.equals(intent) && !AqaraClient.WRITE.equals(intent) && !AqaraClient.REFRESH.equals(intent))
+        if(!AqaraClient.QUERY.equals(intent) && !AqaraClient.WRITE.equals(intent) && !AqaraClient.REFRESH.equals(intent) && !AqaraClient.specialIntentAllowed(intent,data))
             throw new IOException("Intent not permitted.");
         if(token==AqaraClient.REFRESH.equals(intent))throw new IOException("Invalid token policy.");
         byte[] body=new JSONObject().put("intent",intent).put("data",data).toString().getBytes(StandardCharsets.UTF_8);

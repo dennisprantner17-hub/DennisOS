@@ -54,6 +54,12 @@ public class FloorPlanActivity extends AppBaseActivity {
     private AlertDialog blindDialog;
     private String blindDialogName;
     private TextView blindUp,blindDown;
+    private TextView heaterTile,lockTile,heatMinus,heatPlus;
+    private AlertDialog heaterDialog;
+    private AqaraClient.SpecialDevices specialDevices;
+    private AqaraClient.SpecialReading specialReading;
+    private long specialReadElapsed;
+
 
     private Map<String,AqaraConfig.Light> mapped=Collections.emptyMap();
     private Map<String,AqaraClient.State> live=Collections.emptyMap();
@@ -84,7 +90,7 @@ public class FloorPlanActivity extends AppBaseActivity {
         refreshMappings();
         live=Collections.emptyMap();
         liveBlinds=Collections.emptyMap();liveClimate=Collections.emptyMap();
-        lastReadElapsed=0;
+        lastReadElapsed=0;specialDevices=null;specialReading=null;specialReadElapsed=0;
         LinearLayout toolbar = new LinearLayout(this);
         toolbar.setOrientation(LinearLayout.HORIZONTAL);
         toolbar.setGravity(Gravity.CENTER_VERTICAL);
@@ -153,12 +159,15 @@ public class FloorPlanActivity extends AppBaseActivity {
         groupTile(panel,"↑\nALLE RAUF",()->requestGroup(AqaraClient.BlindCommand.UP));
         groupTile(panel,"○\nALLES AUS",()->requestLightGroup(false));
         groupTile(panel,"●\nALLES EIN",()->requestLightGroup(true));
-        for(int i=1;i<=1;i++){
-            TextView empty=label("—  FREI  —",16,Color.GRAY);
-            empty.setGravity(Gravity.CENTER);empty.setBackground(UiStyle.panel(UiStyle.SOFT,UiStyle.LINE,10,1));
-            LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,0,1);
-            p.setMargins(0,5,0,5);panel.addView(empty,p);
-        }
+        heaterTile=actionButton("KÜCHE · HEIZUNG\nIst —  ·  Soll —");
+        heaterTile.setTextSize(17);heaterTile.setOnClickListener(v->selectHeater());
+        LinearLayout.LayoutParams heat=new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,86);
+        heat.setMargins(0,5,0,5);panel.addView(heaterTile,heat);
+        lockTile=label("NUKI · TÜRSTATUS\n—",15,Color.BLACK);
+        lockTile.setGravity(Gravity.CENTER);lockTile.setBackground(UiStyle.panel(UiStyle.SOFT,UiStyle.LINE,10,1));
+        LinearLayout.LayoutParams lock=new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,86);
+        lock.setMargins(0,5,0,5);panel.addView(lockTile,lock);
+        updateSpecialTiles();
         TextView stop=actionButton("■  ALLE STOPP");
         stop.setTextSize(18);stop.setOnClickListener(v->requestAllStop());
         panel.addView(stop,new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,64));
@@ -182,7 +191,7 @@ public class FloorPlanActivity extends AppBaseActivity {
     }
 
     @Override protected void onPause(){
-        visible=false;startCancelled=true;updateBlindDialog();aqaraHandler.removeCallbacks(periodicRefresh);
+        visible=false;startCancelled=true;updateBlindDialog();updateHeaterDialog();aqaraHandler.removeCallbacks(periodicRefresh);
         if(dashboardSupport!=null)dashboardSupport.pause();
         super.onPause();
     }
@@ -313,10 +322,14 @@ public class FloorPlanActivity extends AppBaseActivity {
         if(!visible || querying || importing || !hasMappings() || loaded==null)return;
         aqaraHandler.removeCallbacks(periodicRefresh);
         final Set<String> names=planNames(),blinds=planNames(true),sensors=planSensors();
-        querying=true;updateBlindDialog();
+        querying=true;updateBlindDialog();updateHeaterDialog();
+        final boolean refreshSpecial=specialReadElapsed==0||SystemClock.elapsedRealtime()-specialReadElapsed>=120_000L;
+        final AqaraClient.SpecialDevices knownDevices=specialDevices;
         status.setText("Aqara wird aktualisiert …");
         new AsyncTask<Void,Void,AqaraClient.Snapshot>(){
             private Exception failure;
+            private AqaraClient.SpecialDevices discovered;
+            private AqaraClient.SpecialReading extra;
             @Override protected AqaraClient.Snapshot doInBackground(Void... unused){
                 try{
                     if(!visible)return null;
@@ -324,15 +337,104 @@ public class FloorPlanActivity extends AppBaseActivity {
                         if(!visible)return null;
                         AqaraStore store=new AqaraStore(FloorPlanActivity.this);
                         AqaraClient client=new AqaraClient(store.load(),new AqaraHttps(FloorPlanActivity.this),store::save,System::currentTimeMillis);
-                        return client.queryAll(names,blinds,sensors);
+                        AqaraClient.Snapshot basic=client.queryAll(names,blinds,sensors);
+                        if(refreshSpecial&&visible){
+                            try{
+                                discovered=knownDevices==null?client.discoverSpecial():knownDevices;
+                                extra=client.readSpecial(discovered);
+                            }catch(Exception ignored){}
+                        }
+                        return basic;
                     }
                 }catch(Exception e){failure=e;return null;}
             }
             @Override protected void onPostExecute(AqaraClient.Snapshot result){
                 querying=false;
                 if(isDestroyed()){finishedOperation();return;}
-                applySnapshot(result);
+                if(refreshSpecial){specialDevices=discovered;specialReading=extra;specialReadElapsed=SystemClock.elapsedRealtime();}
+                applySnapshot(result);updateSpecialTiles();updateHeaterDialog();
                 if(!isFinishing())status.setText(result==null?errorText(failure):summary());
+                finishedOperation();
+            }
+        }.execute();
+    }
+
+    private static String degree(Double value){
+        return value==null?"—":String.format(java.util.Locale.GERMANY,"%.1f°C",value);
+    }
+    private static String lockState(AqaraClient.SpecialReading reading){
+        if(reading==null||reading.lock==null)return "Status unbekannt";
+        switch(reading.lock){case 0:return "Nicht ganz verriegelt";case 1:return "Verriegelt";
+            case 2:return "Entriegelt";case 3:return "Falle zurückgezogen";default:return "Unbekannt";}
+    }
+    private void updateSpecialTiles(){
+        if(heaterTile!=null)heaterTile.setText("KÜCHE · HEIZUNG\nIst "+degree(specialReading==null?null:specialReading.current)
+                +"  ·  Soll "+degree(specialReading==null?null:specialReading.target));
+        if(lockTile!=null){
+            String stamp=specialReading==null||specialReading.lockTime<=0?"Zeit unbekannt":
+                new java.text.SimpleDateFormat("dd.MM. HH:mm",java.util.Locale.GERMANY).format(new java.util.Date(specialReading.lockTime));
+            lockTile.setText("NUKI · NUR STATUS\n"+lockState(specialReading)+"\nStand: "+stamp);
+        }
+    }
+
+    private boolean heaterReady(){
+        return visible&&!querying&&!importing&&specialDevices!=null&&specialDevices.adjustable&&specialReading!=null
+            &&specialReading.current!=null&&specialReading.target!=null&&specialReadElapsed>0
+            &&SystemClock.elapsedRealtime()-specialReadElapsed<=150_000L;
+    }
+    private void updateHeaterDialog(){
+        if(heaterDialog==null||!heaterDialog.isShowing())return;
+        Double actual=specialReading==null?null:specialReading.current,target=specialReading==null?null:specialReading.target;
+        boolean ready=heaterReady();
+        heatMinus.setEnabled(ready&&target>5);heatPlus.setEnabled(ready&&target<35);
+        heatMinus.setTextColor(heatMinus.isEnabled()?Color.BLACK:Color.GRAY);
+        heatPlus.setTextColor(heatPlus.isEnabled()?Color.BLACK:Color.GRAY);
+        heaterDialog.setMessage("Ist: "+degree(actual)+"    Soll: "+degree(target)
+                +"\n"+(querying?"Aqara wird aktualisiert …":ready?"Solltemperatur in 0,5°C-Schritten (5–35°C).":"Status oder Einstellmöglichkeit nicht bestätigt."));
+    }
+    private void selectHeater(){
+        if(importing)return;
+        LinearLayout controls=new LinearLayout(this);controls.setOrientation(LinearLayout.HORIZONTAL);controls.setPadding(12,8,12,6);
+        heatMinus=actionButton("− 0,5°C");heatPlus=actionButton("+ 0,5°C");
+        for(TextView b:new TextView[]{heatMinus,heatPlus}){
+            b.setTextSize(26);b.setTypeface(null,android.graphics.Typeface.BOLD);
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,100,1);lp.setMargins(4,4,4,4);controls.addView(b,lp);
+        }
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Küche · W500 Fußbodenheizung")
+                .setMessage("Status wird gelesen …").setView(controls).setNegativeButton("Schließen",null)
+                .setNeutralButton("Aktualisieren",null).create();
+        heaterDialog=dialog;
+        dialog.setOnDismissListener(d->{if(heaterDialog==dialog){heaterDialog=null;heatMinus=null;heatPlus=null;}});
+        heatMinus.setOnClickListener(v->adjustHeater(-1));heatPlus.setOnClickListener(v->adjustHeater(1));
+        dialog.show();dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{
+            if(!querying){specialReadElapsed=0;queryLights();}
+        });
+        updateHeaterDialog();
+        if(!heaterReady()&&!querying){specialReadElapsed=0;queryLights();}
+    }
+    private void adjustHeater(final int direction){
+        if(!heaterReady()||heaterDialog==null||!heaterDialog.isShowing())return;
+        final double expected=specialReading.target,wanted=expected+0.5*direction;
+        if(!AqaraClient.validTarget(wanted))return;
+        final AqaraClient.SpecialDevices devices=specialDevices;
+        aqaraHandler.removeCallbacks(periodicRefresh);querying=true;startCancelled=false;
+        updateHeaterDialog();status.setText("Küche · Solltemperatur wird geprüft …");
+        new AsyncTask<Void,Void,AqaraClient.SpecialReading>(){
+            private Exception failure;
+            @Override protected AqaraClient.SpecialReading doInBackground(Void... unused){
+                try{synchronized(AqaraClient.class){
+                    if(!visible||startCancelled)return null;
+                    AqaraStore store=new AqaraStore(FloorPlanActivity.this);
+                    AqaraClient client=new AqaraClient(store.load(),new AqaraHttps(FloorPlanActivity.this),store::save,System::currentTimeMillis);
+                    return client.adjustHeater(devices,expected,direction,()->visible&&!startCancelled);
+                }}catch(Exception e){failure=e;return null;}
+            }
+            @Override protected void onPostExecute(AqaraClient.SpecialReading result){
+                querying=false;if(isDestroyed()){finishedOperation();return;}
+                specialReading=result;specialReadElapsed=result==null?0:SystemClock.elapsedRealtime();
+                updateQuota();updateSpecialTiles();updateHeaterDialog();
+                boolean confirmed=result!=null&&result.target!=null&&Math.abs(result.target-wanted)<.00001;
+                status.setText(confirmed?"Küche · Soll "+degree(result.target)+" bestätigt":"Küche · Sollwert nicht bestätigt. Bitte aktualisieren.");
                 finishedOperation();
             }
         }.execute();
