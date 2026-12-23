@@ -1,7 +1,7 @@
 {
-  "versionCode": 87,
-  "versionName": "5.2.0",
-  "apkUrl": "https://raw.githubusercontent.com/dennisprantner17-hub/DennisOS/12b2b897acdeb3fa932ca2f0f9aa6a8e105a5ea1/DennisOS-update.apk",
-  "sha256": "908b7a1e61a22a3af7225680b9278db8d18a9ff3678c3e8601d71563d0367e98",
-  "notes": "Neue Wohnungsplan-App mit privaten Grundrissen, antippbaren Lampensymbolen sowie WLAN- und Datei-Import. Lampensteuerung ist noch nicht verbunden."
+  "versionCode": 88,
+  "versionName": "5.3.0",
+  "apkUrl": "https://raw.githubusercontent.com/dennisprantner17-hub/DennisOS/6012f26c143257f136694ae70702fb1db26bc83b/DennisOS-update.apk",
+  "sha256": "2afdbed0b537f417a219779d70ffea1a8d7acdb71ee324f838efb97e1bd17108",
+  "notes": "Wohnungsplan: optionale private Aqara-Kopplung für explizit zugeordnete Lampen, bestätigtes Ein/Aus und Statusabfrage. Keine privaten Zugangsdaten im Update."
 }
