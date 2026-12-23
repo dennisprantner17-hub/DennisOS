@@ -1,7 +1,7 @@
 {
-  "versionCode": 80,
-  "versionName": "4.0.1",
-  "apkUrl": "https://raw.githubusercontent.com/dennisprantner17-hub/DennisOS/6421f74eb672069a38169b8368ac92414eb9ec78/DennisOS-update.apk",
-  "sha256": "2fd05a9ca50ebbe5b5a6319994466691ffe5f7f527215b043c511602fadc0384",
+  "versionCode": 81,
+  "versionName": "4.0.2",
+  "apkUrl": "https://raw.githubusercontent.com/dennisprantner17-hub/DennisOS/b52d0aa029f6870e1ef1d9bdcf72e7f0f31e4fea/DennisOS-update.apk",
+  "sha256": "7603588e77838bd268a623e700a6145fcb68e6a5ad6595f47fa924a8ff9a284e",
   "notes": "Neue App Schichtwerk im DennisOS-Apps-Menü: Übersicht, Dienstplan, Statistik und Einstellungen, für E-Ink optimiert. Unterstützt 4er-, 5er- und 6er-Rad sowie Wechseldienst."
 }
