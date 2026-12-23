@@ -1,7 +1,7 @@
 {
-  "versionCode": 88,
-  "versionName": "5.3.0",
-  "apkUrl": "https://raw.githubusercontent.com/dennisprantner17-hub/DennisOS/6012f26c143257f136694ae70702fb1db26bc83b/DennisOS-update.apk",
-  "sha256": "2afdbed0b537f417a219779d70ffea1a8d7acdb71ee324f838efb97e1bd17108",
-  "notes": "Wohnungsplan: optionale private Aqara-Kopplung für explizit zugeordnete Lampen, bestätigtes Ein/Aus und Statusabfrage. Keine privaten Zugangsdaten im Update."
+  "versionCode": 89,
+  "versionName": "5.4.0",
+  "apkUrl": "https://raw.githubusercontent.com/dennisprantner17-hub/DennisOS/d727441f796a5f696968824d13fc49c66c71914b/DennisOS-update.apk",
+  "sha256": "2756d4bf9d463d4e77dd5ef8f92efc53585e3a43ad59698853e49eea9797c6b3",
+  "notes": "Wohnungsplan: ausdrücklich zugeordnete, verriegelte Rollos mit Auf/Stopp/Ab und bestätigter Relaisprüfung. Kombinierter verschlüsselter Import von Plan und Aqara-Zugang. Geschätzter lokaler Monats-API-Restzähler. Keine privaten Daten im Update."
 }
