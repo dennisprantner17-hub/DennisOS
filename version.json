@@ -1,7 +1,7 @@
 {
-  "versionCode": 91,
-  "versionName": "5.5.1",
-  "apkUrl": "https://raw.githubusercontent.com/dennisprantner17-hub/DennisOS/546c0663360a25e091b9f9d430ab217039e4ce76/DennisOS-update.apk",
-  "sha256": "b3b76075dfad3ea9c38241362f60679f51c70fabe62ec76efb2817daa602b9ee",
-  "notes": "Rollo- und Gruppenbedienung aktualisieren Status im Dialog; größere Lampensymbole und Klimawerte. Fehlender Lichtschalter ergänzt. Bestehende Kopplung bleibt erhalten; Aktualisierung aus 5.4 oder 5.5."
+  "versionCode": 92,
+  "versionName": "5.5.2",
+  "apkUrl": "https://raw.githubusercontent.com/dennisprantner17-hub/DennisOS/ccf7ad6b7d0769b4a6f5cf0bd8163d8bf7f2de50/DennisOS-update.apk",
+  "sha256": "8092247985521dccaf99d59d500679574a44ea1fb52bcccac5806b297482dfa8",
+  "notes": "Vier Automationskacheln direkt per Antippen: Alle Rollos rauf/runter, alles aus (Licht und Lüfter), alles ein (Innenlicht). Frische Statusprüfung und Rollo-Verriegelung bleiben aktiv."
 }
