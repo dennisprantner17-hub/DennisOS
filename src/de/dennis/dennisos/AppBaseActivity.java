@@ -74,6 +74,17 @@ public abstract class AppBaseActivity extends Activity {
         title.setGravity(Gravity.CENTER);
         header.addView(title, new LinearLayout.LayoutParams(0, 54, 1));
 
+        if(this instanceof FloorPlanActivity){
+            final TextView frontlight=actionButton("");
+            frontlight.setTextSize(15);
+            ((FloorPlanActivity)this).bindFrontlight(frontlight);
+            header.addView(frontlight,UiStyle.spaced(140,54,4,0));
+            TextView settings=actionButton("⚙");
+            settings.setContentDescription("DennisOS Einstellungen");
+            settings.setOnClickListener(v->HomeRouter.settings(this));
+            header.addView(settings,UiStyle.spaced(66,54,4,0));
+        }
+
         TextView refresh = actionButton("↻");
         refresh.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View view) { refreshApp(); }

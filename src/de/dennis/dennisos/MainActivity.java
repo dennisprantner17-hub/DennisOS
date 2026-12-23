@@ -161,8 +161,9 @@ public class MainActivity extends Activity {
     private long lastPublicWeatherCheck=0,lastAutomaticUpdateCheck=0;
     private int measuredContentWidth = -1, measuredContentHeight = -1;
 
-    private boolean routeDashboardOnResume,saverFromDashboard;
+    private boolean routeDashboardOnResume,saverFromDashboard,settingsFromDashboard,returnFromDashboardSettings;
     private void readHomeIntent(Intent intent){
+        settingsFromDashboard=intent!=null&&intent.getBooleanExtra(HomeRouter.SETTINGS,false);
         saverFromDashboard=intent!=null&&intent.getBooleanExtra(HomeRouter.SAVER,false);
         routeDashboardOnResume=!saverFromDashboard&&(intent==null||!intent.getBooleanExtra(HomeRouter.CALENDAR,false));
     }
@@ -171,7 +172,11 @@ public class MainActivity extends Activity {
         if(foreground)routeHomeIfNeeded();
     }
     private void routeHomeIfNeeded(){
-        if(saverFromDashboard){
+        if(settingsFromDashboard){
+            settingsFromDashboard=false;routeDashboardOnResume=false;
+            returnFromDashboardSettings=true;
+            rootLayout.post(()->{if(foreground)showSettingsFullscreen();});
+        }else if(saverFromDashboard){
             saverFromDashboard=false;routeDashboardOnResume=false;
             rootLayout.post(()->{if(foreground)showScreensaver();});
         }else if(routeDashboardOnResume){
@@ -985,6 +990,7 @@ public class MainActivity extends Activity {
 
                         manualLightOverride =
                                 null;
+                        DisplayPower.clearManual();
 
                         temporaryNightWakeActive =
                                 false;
@@ -1088,6 +1094,7 @@ public class MainActivity extends Activity {
 
         manualLightOverride =
                 newState;
+        DisplayPower.rememberManual(newState);
 
         temporaryNightWakeActive =
                 false;
@@ -1151,9 +1158,8 @@ public class MainActivity extends Activity {
     private void setLightState(
             boolean on
     ) {
+        if(!DisplayPower.setState(this,on,brightnessPercent))return;
         lightCurrentlyOn = on;
-
-        DisplayPower.set(this,on?Math.max(SAFE_LIGHT_OFF_BRIGHTNESS,brightnessPercent/100.0f):SAFE_LIGHT_OFF_BRIGHTNESS);
         if(batteryText!=null)updateBatteryEstimate();
         if (lightButton != null) {
             lightButton.setOnState(on);
@@ -2551,7 +2557,9 @@ public class MainActivity extends Activity {
         LinearLayout page=new LinearLayout(this);page.setOrientation(LinearLayout.VERTICAL);page.setBackgroundColor(UiStyle.PAPER);page.setPadding(22,12,22,12);
         LinearLayout header=new LinearLayout(this);header.setOrientation(LinearLayout.HORIZONTAL);header.setGravity(Gravity.CENTER_VERTICAL);header.setPadding(8,7,8,7);header.setBackground(UiStyle.panel(UiStyle.INK,UiStyle.INK,14,1));
         TextView back=UiStyle.text(this,"Einstellungen".equals(titleText)?"✕":"‹",27,UiStyle.INK,true);UiStyle.button(back,false);header.addView(back,UiStyle.spaced(62,50,2,0));
-        back.setOnClickListener(v->{settingsDialog.dismiss();if(!"Einstellungen".equals(titleText))showSettingsFullscreen();});
+        back.setOnClickListener(v->{settingsDialog.dismiss();if(!"Einstellungen".equals(titleText))showSettingsFullscreen();
+            else if(returnFromDashboardSettings){returnFromDashboardSettings=false;HomeRouter.dashboard(this);}
+        });
         TextView title=UiStyle.text(this,titleText,28,Color.WHITE,true);title.setGravity(Gravity.CENTER);header.addView(title,new LinearLayout.LayoutParams(0,54,1));
         TextView brand=UiStyle.text(this,"DENNIS OS",12,Color.WHITE,true);brand.setGravity(Gravity.CENTER);header.addView(brand,new LinearLayout.LayoutParams(96,54));
         page.addView(header,UiStyle.spaced(-1,-2,0,4));return page;
@@ -6854,6 +6862,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume(){
         super.onResume();foreground=true;
+        if(DisplayPower.manualOverride()!=null){manualLightOverride=DisplayPower.manualOverride();autoLightSleeping=false;temporaryNightWakeActive=false;}
         clockHandler.removeCallbacksAndMessages(null);countdownHandler.removeCallbacksAndMessages(null);batteryHandler.removeCallbacksAndMessages(null);nightHandler.removeCallbacksAndMessages(null);
         startClock();startCountdown();startBatteryUpdates();startNightModeController();scheduleScreensaver();scheduleAutomaticLightOff();rescheduleAutomaticSync();scheduleAutomaticReset();
         if(!initialResume){

@@ -54,7 +54,7 @@ public class FloorPlanActivity extends AppBaseActivity {
     private AlertDialog blindDialog;
     private String blindDialogName;
     private TextView blindUp,blindDown;
-    private TextView heaterTile,lockTile,heatMinus,heatPlus;
+    private TextView heaterTile,lockTile,heatMinus,heatPlus,frontlightButton;
     private AlertDialog heaterDialog;
     private AqaraClient.SpecialDevices specialDevices;
     private AqaraClient.SpecialReading specialReading;
@@ -80,6 +80,26 @@ public class FloorPlanActivity extends AppBaseActivity {
         final FloorPlanData data;
         final Bitmap picture;
         Plan(FloorPlanData data, Bitmap picture) { this.data = data; this.picture = picture; }
+    }
+
+    void bindFrontlight(TextView button){
+        frontlightButton=button;
+        updateFrontlightButton();
+        button.setOnClickListener(v->{
+            if(!DisplayPower.toggleManual(this)){
+                if(status!=null)status.setText("Tolino-Frontlicht: Änderung nicht bestätigt.");
+                return;
+            }
+            updateFrontlightButton();button.setEnabled(false);
+            button.postDelayed(()->{if(!isDestroyed()){button.setEnabled(true);updateFrontlightButton();}},1200L);
+        });
+    }
+    private void updateFrontlightButton(){
+        if(frontlightButton!=null){
+            boolean on=DisplayPower.isOn(this);
+            frontlightButton.setText("TOLINO-LICHT\n"+(on?"EIN":"AUS"));
+            frontlightButton.setContentDescription("Tolino Frontlicht "+(on?"ausschalten":"einschalten"));
+        }
     }
 
     @Override protected String appTitle() { return "Wohnungsplan"; }
@@ -183,7 +203,7 @@ public class FloorPlanActivity extends AppBaseActivity {
     }
 
     @Override protected void onResume(){
-        super.onResume();visible=true;queryLights();
+        super.onResume();visible=true;DisplayPower.apply(this);updateFrontlightButton();queryLights();
         if(loaded!=null){
             if(dashboardSupport==null)dashboardSupport=new DashboardSupport(this);
             dashboardSupport.resume();
@@ -370,6 +390,7 @@ public class FloorPlanActivity extends AppBaseActivity {
     private void updateSpecialTiles(){
         if(heaterTile!=null)heaterTile.setText("KÜCHE · HEIZUNG\nIst "+degree(specialReading==null?null:specialReading.current)
                 +"  ·  Soll "+degree(specialReading==null?null:specialReading.target));
+        updateMap();
         if(lockTile!=null){
             String stamp=specialReading==null||specialReading.lockTime<=0?"Zeit unbekannt":
                 new java.text.SimpleDateFormat("dd.MM. HH:mm",java.util.Locale.GERMANY).format(new java.util.Date(specialReading.lockTime));
@@ -1018,7 +1039,9 @@ public class FloorPlanActivity extends AppBaseActivity {
     private final class PlanView extends View {
         private final Plan plan;
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-        private final RectF rect = new RectF();
+        private final RectF rect = new RectF(),heaterRect=new RectF();
+        private PlanOverlayPlacement.Point heaterAnchor;
+        private float anchorWidth,anchorHeight,anchorBoxWidth,anchorBoxHeight;
         private float radius;
 
         PlanView(Context context, Plan plan) {
@@ -1067,6 +1090,44 @@ public class FloorPlanActivity extends AppBaseActivity {
                     radius=fullRadius;
                 }
             }
+            drawHeaterOverlay(c);
+        }
+
+        private boolean planClear(double left,double top,double right,double bottom){
+            Bitmap image=plan.picture;
+            int x0=Math.max(0,(int)(left*image.getWidth())-2),x1=Math.min(image.getWidth()-1,(int)(right*image.getWidth())+2);
+            int y0=Math.max(0,(int)(top*image.getHeight())-2),y1=Math.min(image.getHeight()-1,(int)(bottom*image.getHeight())+2);
+            // Dense enough to reject room captions and wall lines without processing the whole bitmap.
+            for(int y=y0;y<=y1;y+=2)for(int x=x0;x<=x1;x+=2){
+                int pixel=image.getPixel(x,y);
+                if(Color.alpha(pixel)>127&&(Color.red(pixel)<175||Color.green(pixel)<175||Color.blue(pixel)<175))return false;
+            }
+            return true;
+        }
+
+        private void drawHeaterOverlay(Canvas c){
+            heaterRect.setEmpty();
+            if(specialDevices==null||!specialDevices.hasHeater())return;
+            float font=Math.max(17f,radius*.94f);
+            String top="Ist "+degree(specialReading==null?null:specialReading.current),
+                lower="Soll "+degree(specialReading==null?null:specialReading.target);
+            p.setTypeface(android.graphics.Typeface.create("sans-serif",android.graphics.Typeface.BOLD));
+            p.setTextSize(font);p.setTextAlign(Paint.Align.CENTER);
+            // Reserve stable space for every possible formatted value, so the badge never shifts with changes.
+            float bw=Math.max(p.measureText("Ist −20,0°C"),p.measureText("Soll 35,0°C"))+18;
+            float bh=font*2+10;
+            if(heaterAnchor==null||Math.abs(anchorWidth-rect.width())>.5f||Math.abs(anchorHeight-rect.height())>.5f
+                    ||Math.abs(anchorBoxWidth-bw)>.5f||Math.abs(anchorBoxHeight-bh)>.5f){
+                heaterAnchor=PlanOverlayPlacement.kitchen(plan.data,rect.width(),rect.height(),bw,bh,radius,this::planClear);
+                anchorWidth=rect.width();anchorHeight=rect.height();anchorBoxWidth=bw;anchorBoxHeight=bh;
+            }
+            if(heaterAnchor==null){p.setTypeface(android.graphics.Typeface.DEFAULT);return;}
+            float x=rect.left+(float)heaterAnchor.x*rect.width(),y=rect.top+(float)heaterAnchor.y*rect.height();
+            heaterRect.set(x-bw/2,y-bh/2,x+bw/2,y+bh/2);
+            p.setStyle(Paint.Style.FILL);p.setColor(Color.WHITE);c.drawRoundRect(heaterRect,6,6,p);
+            p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1.7f);p.setColor(Color.BLACK);c.drawRoundRect(heaterRect,6,6,p);
+            p.setStyle(Paint.Style.FILL);p.setColor(Color.BLACK);
+            c.drawText(top,x,y-2,p);p.setTextSize(font*.94f);p.setTypeface(android.graphics.Typeface.DEFAULT);c.drawText(lower,x,y+font,p);
         }
 
         private String climateValue(String name,String kind,String unit,int decimals){
@@ -1175,6 +1236,9 @@ public class FloorPlanActivity extends AppBaseActivity {
 
         @Override public boolean onTouchEvent(MotionEvent event) {
             if(event.getActionMasked() == MotionEvent.ACTION_UP) {
+                if(!heaterRect.isEmpty()&&heaterRect.contains(event.getX(),event.getY())){
+                    selectHeater();performClick();return true;
+                }
                 float best = Math.max(radius*1.65f, 20f); int nearest=-1;
                 for(int i=0;i<plan.data.lights.size();i++){
                     FloorPlanData.Light light = plan.data.lights.get(i);

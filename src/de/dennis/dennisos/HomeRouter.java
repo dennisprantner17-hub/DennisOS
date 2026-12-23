@@ -6,6 +6,7 @@ import android.content.Intent;
 /** Default home becomes the local smart dashboard only when a valid private plan is present. */
 final class HomeRouter {
     static final String CALENDAR="dennisos_explicit_calendar";
+    static final String SETTINGS="dennisos_dashboard_settings";
     static final String SAVER="dennisos_dashboard_screensaver";
     static boolean hasPlan(Context c){
         try{FloorPlanData.parse(new AqaraStore(c).loadPlan());return true;}
@@ -33,6 +34,11 @@ final class HomeRouter {
         i.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
         a.startActivity(i);
         if(!(a instanceof MainActivity))a.finish();
+    }
+    static void settings(Activity a){
+        Intent i=new Intent(a,MainActivity.class).putExtra(SETTINGS,true).putExtra(CALENDAR,true);
+        i.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        a.startActivity(i);
     }
     static void saver(Activity a){
         Intent i=new Intent(a,MainActivity.class).putExtra(SAVER,true);
