@@ -15,7 +15,7 @@ import java.security.*;
 /** The game is a separate GPL-licensed application. DennisOS simply installs/launches it. */
 public class DoomLauncherActivity extends Activity {
     private static final String GAME="de.dennis.doomtolino";
-    private static final String APK_HASH="67de98f72544a2789d0f47a0e99b9f748380a565effa3d9208b82053d38eac9b";
+    private static final String APK_HASH="df3f8fb806d6941ae4ccb6b5bb34078f42205dd78f4b8f2013842ae53fbeb127";
     private static final int INSTALL=713;
     private boolean launching=false;
     private TextView status;
@@ -36,7 +36,7 @@ public class DoomLauncherActivity extends Activity {
             if(pm.checkSignatures(getPackageName(),GAME)!=PackageManager.SIGNATURE_MATCH){
                 status.setText("Eine App mit gleichem Namen, aber anderer Signatur ist installiert.");install.setEnabled(false);return false;
             }
-            if(info.versionCode<2){status.setText("DOOM 1.1 ist verfügbar – der Startfehler wurde behoben.");install.setText("DOOM UPDATE INSTALLIEREN");return false;}
+            if(info.versionCode<3){status.setText("DOOM 1.2 ist verfügbar – schneller E-Ink-Modus und optimierte Steuerung.");install.setText("DOOM UPDATE INSTALLIEREN");return false;}
             Intent game=pm.getLaunchIntentForPackage(GAME);if(game==null)throw new IOException("Spiel-Start nicht gefunden");
             launching=true;startActivity(game);finish();return true;
         }catch(PackageManager.NameNotFoundException e){return false;}catch(Exception e){status.setText("DOOM konnte nicht gestartet werden: "+e.getMessage());return false;}
