@@ -1,7 +1,7 @@
 {
-  "versionCode": 90,
-  "versionName": "5.5.0",
-  "apkUrl": "https://raw.githubusercontent.com/dennisprantner17-hub/DennisOS/3dae982735e4b95075b57f046f188b9852f83fbb/DennisOS-update.apk",
-  "sha256": "874c95d456be9c15dd24d486042b385a31d2827141b4fd9dc15c2d59d4c05501",
-  "notes": "Smart-Home-Dashboard mit geradem Plan, direkter Licht-/Lüfterbedienung, Rollo-Gruppen, Klima-Anzeige und wählbarer Normalansicht. Authentifizierte private Planaktualisierung ohne erneute Kopplung; keine privaten Klartextdaten im Update."
+  "versionCode": 91,
+  "versionName": "5.5.1",
+  "apkUrl": "https://raw.githubusercontent.com/dennisprantner17-hub/DennisOS/546c0663360a25e091b9f9d430ab217039e4ce76/DennisOS-update.apk",
+  "sha256": "b3b76075dfad3ea9c38241362f60679f51c70fabe62ec76efb2817daa602b9ee",
+  "notes": "Rollo- und Gruppenbedienung aktualisieren Status im Dialog; größere Lampensymbole und Klimawerte. Fehlender Lichtschalter ergänzt. Bestehende Kopplung bleibt erhalten; Aktualisierung aus 5.4 oder 5.5."
 }
